@@ -1848,6 +1848,9 @@ function cloneOrder(orderKey) {
     delete clone.order_key;
     clone.order_sequence = newSeq;
     clone.order_number = twine ? twine + '-' + newSeq : 'UNKNOWN-' + newSeq;
+    // Cloned order should use today's date, not the original order date
+    const _today = new Date();
+    clone.order_date = _today.getFullYear() + '-' + String(_today.getMonth() + 1).padStart(2, '0') + '-' + String(_today.getDate()).padStart(2, '0');
 
     // Don't clear drafts - preserve existing draft order numbers
     // Add cloned order as a new draft with next available sequence number
