@@ -1634,6 +1634,9 @@ function cloneSale(salesKey) {
     delete clone.sales_key;
     delete clone.sales_sequence;
     clone.order_no = '';
+    // Cloned sales entry should use today's date, not the original sales entry date
+    const _today = new Date();
+    clone.sales_entry_date = _today.getFullYear() + '-' + String(_today.getMonth() + 1).padStart(2, '0') + '-' + String(_today.getDate()).padStart(2, '0');
 
     drafts = [];
     renderDrafts();
