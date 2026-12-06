@@ -9382,10 +9382,8 @@ def outstanding_payment_list_view(request):
     today_str = today.strftime("%d %b %Y")
     export_format = request.GET.get('export', None)
 
-    # Customer filter
+    # Customer filter (applied after building summaries so the dropdown can show only customers with outstanding)
     customer_filter = request.GET.get('customer', '')
-    if customer_filter:
-        parties = parties.filter(code=customer_filter)
 
     customer_summaries = []
 
@@ -9520,10 +9518,19 @@ def outstanding_payment_list_view(request):
         outstanding_balance = running
 
         customer_summaries.append({
+            'customer_code': party.code,
             'customer_name': party.name,
             'entries': entries,
             'outstanding_balance': outstanding_balance,
         })
+
+    # Dropdown should list only customers who have outstanding/credit entries
+    outstanding_parties = [{'code': c['customer_code'], 'name': c['customer_name']} for c in customer_summaries]
+    outstanding_parties.sort(key=lambda p: (p['name'] or '').lower())
+
+    # Apply customer filter for display/export
+    if customer_filter:
+        customer_summaries = [c for c in customer_summaries if c['customer_code'] == customer_filter]
 
     # Sort: positive outstanding descending, then credit (negative) at bottom
     sort_order = request.GET.get('sort', 'desc')
@@ -9587,7 +9594,7 @@ def outstanding_payment_list_view(request):
 
     return render(request, 'marania_invoice_app/outstanding_payment_list.html', {
         'customer_summaries': customer_summaries,
-        'all_parties': Parties.objects.all().order_by('name'),
+        'all_parties': outstanding_parties,
         'selected_customer': customer_filter,
         'today': today_str,
         'sort_order': sort_order,
