@@ -456,8 +456,12 @@ function toggleBreakdown(el) {
 
   function clearCellColors() {
     Array.from(table.tBodies[0].rows).forEach(function(row) {
-      row.cells[0].style.backgroundColor = '';
-      row.cells[1].style.backgroundColor = '';
+      [0, 1].forEach(function(i) {
+        row.cells[i].style.backgroundColor = '';
+        Array.from(row.cells[i].querySelectorAll('input')).forEach(function(inp) {
+          inp.style.backgroundColor = '';
+        });
+      });
     });
     var thead = table.querySelector('thead');
     thead.style.backgroundColor = '';
@@ -473,8 +477,12 @@ function toggleBreakdown(el) {
       if (row.style.display === 'none') return;
       var label = row.cells[4].innerText.trim();
       var color = labelColorMap[label] || '';
-      row.cells[0].style.backgroundColor = color;
-      row.cells[1].style.backgroundColor = color;
+      [0, 1].forEach(function(i) {
+        row.cells[i].style.backgroundColor = color;
+        Array.from(row.cells[i].querySelectorAll('input')).forEach(function(inp) {
+          inp.style.backgroundColor = color;
+        });
+      });
     });
     var darkColor = labelDarkMap[selectedLabel] || '';
     var thead = table.querySelector('thead');
@@ -495,19 +503,51 @@ function toggleBreakdown(el) {
     }
   }
 
+  function applyUniformBg(colour) {
+    var wrapper = document.querySelector('.price-table-wrapper');
+    if (wrapper) wrapper.style.backgroundColor = colour || '';
+    if (table) table.style.backgroundColor = colour || '';
+    Array.from(table.tBodies[0].rows).forEach(function(row) {
+      Array.from(row.cells).forEach(function(cell) {
+        cell.style.backgroundColor = colour || '';
+        Array.from(cell.querySelectorAll('input')).forEach(function(inp) {
+          inp.style.backgroundColor = colour || '';
+        });
+      });
+    });
+    var thead = table.querySelector('thead');
+    if (colour) {
+      thead.classList.remove('table-dark');
+      thead.style.backgroundColor = colour;
+      thead.style.color = '#000';
+      Array.from(thead.querySelectorAll('th')).forEach(function(th) {
+        th.style.backgroundColor = colour;
+        th.style.color = '#000';
+      });
+    } else {
+      Array.from(thead.querySelectorAll('th')).forEach(function(th) {
+        th.style.backgroundColor = '';
+        th.style.color = '';
+      });
+    }
+  }
+
   var bgColourSelect = document.getElementById('bg-colour-filter');
   if (bgColourSelect) {
     bgColourSelect.addEventListener('change', function() {
       var colour = this.value;
-      var wrapper = document.querySelector('.price-table-wrapper');
-      var table = document.getElementById('price-table');
       if (!colour) {
-        if (wrapper) wrapper.style.backgroundColor = '';
-        if (table) table.style.backgroundColor = '';
+        applyUniformBg('');
+        // Re-apply profit-label coloring if a label is currently selected
+        var selected = filterSelect ? filterSelect.value : '';
+        if (selected) {
+          applyCellColors(selected);
+        } else {
+          clearCellColors();
+        }
         return;
       }
-      if (wrapper) wrapper.style.backgroundColor = colour;
-      if (table) table.style.backgroundColor = colour;
+      applyUniformBg(colour);
     });
   }
   if (filterSelect) {
@@ -526,7 +566,10 @@ function toggleBreakdown(el) {
           row.style.display = 'none';
         }
       });
-      if (!val) {
+      var bgColour = (bgColourSelect && bgColourSelect.value) ? bgColourSelect.value : '';
+      if (bgColour) {
+        applyUniformBg(bgColour);
+      } else if (!val) {
         clearCellColors();
       } else {
         applyCellColors(val);
