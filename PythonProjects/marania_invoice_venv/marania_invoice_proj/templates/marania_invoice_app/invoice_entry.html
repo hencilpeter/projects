@@ -33,14 +33,14 @@
 
 /* actions column */
 .col-actions {
-    width: 175px;
+    width: 170px;
     text-align: center;
     white-space: nowrap;
 }
 
 /* customer column */
 .col-customer {
-    width: 220px;
+    width: 240px;
 }
 
 /* sticky header (optional but recommended) */
@@ -298,19 +298,29 @@
             <thead class="table-dark">
               <tr>
                 <th scope="col" class="col-actions">Actions</th>
+                <th scope="col">Payment Status</th>
                 <th scope="col">Date</th>
                 <th scope="col">Invoice #</th>
                 <th scope="col" class="col-customer">Customer</th>
                 <th scope="col">Weight</th>
                 <th scope="col" class="col-amount">Sub Total</th>
                 <th scope="col" class="col-amount">Invoice Amount</th>
-                <th scope="col">Payment Status</th>
               </tr>
                 <tr id="invoice-filter-row">
                 <th>
                   <button class="btn btn-warning btn-sm" id="clear-invoice-filters">
                     Clear
                   </button>
+                </th>
+                <th>
+                  <select class="filter-input">
+                    <option value="">All</option>
+                    <option value="Pending">Pending</option>
+                    <option value="Partial">Partial</option>
+                    <option value="Paid">Paid</option>
+                    <option value="WrittenOff">Written Off</option>
+                    <option value="Cancelled">Cancelled</option>
+                  </select>
                 </th>
                 <th>
                     <div class="date-filter-container">
@@ -342,16 +352,6 @@
                 <th><input class="filter-input" placeholder="Weight"></th>
                 <th><input class="filter-input" placeholder="Sub Total"></th>
                 <th><input class="filter-input" placeholder="Amount"></th>
-                <th>
-                  <select class="filter-input">
-                    <option value="">All</option>
-                    <option value="Pending">Pending</option>
-                    <option value="Partial">Partial</option>
-                    <option value="Paid">Paid</option>
-                    <option value="WrittenOff">Written Off</option>
-                    <option value="Cancelled">Cancelled</option>
-                  </select>
-                </th>
                </tr>
             </thead>
             <tbody>
@@ -375,6 +375,17 @@
                         <i class="bi bi-pencil me-1"></i> Edit
                     </a>
 
+                  </td>
+                  <td>
+                    <span class="badge 
+                      {% if invoice.payment_status == 'Paid' %}bg-success
+                      {% elif invoice.payment_status == 'Partial' %}bg-info text-dark
+                      {% elif invoice.payment_status == 'Pending' %}bg-warning text-dark
+                      {% elif invoice.payment_status == 'WrittenOff' %}bg-secondary
+                      {% elif invoice.payment_status == 'Cancelled' %}bg-danger
+                      {% else %}bg-light text-dark{% endif %}">
+                      {{ invoice.payment_status|default:'Pending' }}
+                    </span>
                   </td>
                   <td>{{ invoice.invoice_date|date:"Y-m-d" }}</td>
                   <td>{{ invoice.invoice_number }}</td>
@@ -401,18 +412,7 @@
                         <span class="text-muted">0</span>
                       {% endif %}
                     </td>
-                  {% endwith %} 
-                  <td>
-                    <span class="badge 
-                      {% if invoice.payment_status == 'Paid' %}bg-success
-                      {% elif invoice.payment_status == 'Partial' %}bg-info text-dark
-                      {% elif invoice.payment_status == 'Pending' %}bg-warning text-dark
-                      {% elif invoice.payment_status == 'WrittenOff' %}bg-secondary
-                      {% elif invoice.payment_status == 'Cancelled' %}bg-danger
-                      {% else %}bg-light text-dark{% endif %}">
-                      {{ invoice.payment_status|default:'Pending' }}
-                    </span>
-                  </td>
+                  {% endwith %}
                 </tr>
               {% endfor %}
             </tbody>
@@ -1215,7 +1215,7 @@ if (invoiceTable) {
     var values = [];
     invoiceTbody.querySelectorAll('tr').forEach(function(row) {
         if (row.style.display === 'none') return;
-        var cell = row.cells[3]; // Customer column index
+        var cell = row.cells[4]; // Customer column index
         if (!cell) return;
         var val = cell.textContent.trim();
         if (val && values.indexOf(val) === -1) values.push(val);
@@ -1245,12 +1245,12 @@ if (invoiceTable) {
     tbody.querySelectorAll('tr').forEach(function(row) {
         if (row.style.display === 'none') return;
         var cells = row.querySelectorAll('td');
-        if (cells.length < 7) return;
+        if (cells.length < 8) return;
         filteredCount++;
 
-        var weight = parseFloat(cells[4].textContent.trim()) || 0;
-        var subTotal = parseFloat(cells[5].textContent.trim()) || 0;
-        var invoiceAmount = parseFloat(cells[6].textContent.trim()) || 0;
+        var weight = parseFloat(cells[5].textContent.trim()) || 0;
+        var subTotal = parseFloat(cells[6].textContent.trim()) || 0;
+        var invoiceAmount = parseFloat(cells[7].textContent.trim()) || 0;
 
         totalWeight += weight;
         totalSubTotal += subTotal;
@@ -1277,14 +1277,14 @@ if (invoiceTable) {
       var cells = row.querySelectorAll('td');
       var show = true;
 
-      // filters[0] = Clear button (no input), filters[1] = Date, filters[2] = Invoice #, filters[3] = Customer
+      // filters[0] = Clear button (no input), filters[1] = Payment Status, filters[2] = Date, filters[3] = Invoice #, filters[4] = Customer
       filters.forEach(function(filter, index) {
-        if (!filter && !(index === 1 && invoiceDateFilterState)) return;
+        if (!filter && !(index === 2 && invoiceDateFilterState)) return;
         if (!cells[index]) { show = false; return; }
         var cellText = cells[index].textContent.toLowerCase();
 
         // Date column uses range filtering
-        if (index === 1 && invoiceDateFilterState) {
+        if (index === 2 && invoiceDateFilterState) {
             var cellDate = cellText.trim();
             if (cellDate < invoiceDateFilterState.from || cellDate > invoiceDateFilterState.to) {
                 show = false;
