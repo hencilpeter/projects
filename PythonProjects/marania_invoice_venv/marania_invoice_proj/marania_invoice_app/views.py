@@ -4443,6 +4443,7 @@ def copy_orders_to_sales(request):
                     customer=order.customer or "",
                     twine=order.twine or "",
                     speification=spec_text,
+                    prod_spec=order.prod_spec or "",
                     colour=spec.colour if spec else "White",
                     piece_weight=spec.piece_weight if spec else "",
                     piece_count=spec.no_of_pcs if spec else None,
