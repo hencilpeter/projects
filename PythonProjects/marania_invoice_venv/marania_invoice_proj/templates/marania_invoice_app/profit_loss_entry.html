@@ -167,6 +167,9 @@
         <div class="col-md-2">
           <button type="button" class="btn btn-success btn-sm w-100" onclick="savePL()">Save Entry</button>
         </div>
+        <div class="col-md-2" id="plApplyCalcWrap" style="display:none;">
+          <button type="button" class="btn btn-warning btn-sm w-100" onclick="applyCalculatedPLValues()">Apply Calculated Values</button>
+        </div>
         <div class="col-md-2">
           <button type="button" class="btn btn-secondary btn-sm w-100" onclick="resetPL()">Clear</button>
         </div>
@@ -204,55 +207,62 @@
         </div>
       </div>
 
-      <div class="pl-field-group" style="background:#FFF7ED;border:1px solid #DEE2E6;border-radius:5px;padding:10px;margin-bottom:8px;position:relative;">
-        <div style="position:absolute;top:-10px;left:10px;background:#FFF7ED;padding:0 6px;font-size:0.75rem;font-weight:600;color:#495057;">Expenses</div>
+      <div id="pl_expenses_section" class="pl-field-group" style="background:#FFF7ED;border:1px solid #DEE2E6;border-radius:5px;padding:10px;margin-bottom:8px;position:relative;">
+        <div style="position:absolute;top:-10px;left:10px;background:#FFF7ED;padding:0 6px;font-size:0.75rem;font-weight:600;color:#495057;">Expenses <span id="pl_expenses_diff_badge" style="display:none;margin-left:6px;font-size:0.7rem;color:#b45309;background:#FEF3C7;border:1px solid #F59E0B;border-radius:4px;padding:1px 6px;">Calculated values differ from saved — Save to update</span></div>
         <div class="row" style="margin-top:6px;">
           <div class="col-md-3">
             <div class="pl-field-label" style="color:#495057;">Raw Material Expense (Rs) <a href="javascript:void(0);" onclick="viewPurchaseExpenseBreakdown()" style="color:#0d6efd;font-size:0.8rem;text-decoration:underline;">View Breakdown</a></div>
             <div class="pl-field-value">
               <input type="number" name="purchase_expense" id="pl_purchase_expense" step="0.01" class="form-control form-control-sm" value="0.00" readonly>
+              <div id="pl_purchase_expense_calc_hint" class="pl-calc-hint" style="display:none;font-size:0.72rem;color:#b45309;margin-top:2px;"></div>
             </div>
           </div>
           <div class="col-md-3">
             <div class="pl-field-label" style="color:#495057;">Salary Expense (Rs) <a href="javascript:void(0);" onclick="viewSalaryExpenseBreakdown()" style="color:#0d6efd;font-size:0.8rem;text-decoration:underline;">View Breakdown</a></div>
             <div class="pl-field-value">
               <input type="number" name="salary_expense" id="pl_salary_expense" step="0.01" class="form-control form-control-sm" value="0.00" readonly>
+              <div id="pl_salary_expense_calc_hint" class="pl-calc-hint" style="display:none;font-size:0.72rem;color:#b45309;margin-top:2px;"></div>
             </div>
           </div>
           <div class="col-md-3">
             <div class="pl-field-label" style="color:#495057;">Other Expenses (Rs) <a href="javascript:void(0);" onclick="viewOtherExpensesBreakdown()" style="color:#0d6efd;font-size:0.8rem;text-decoration:underline;">View Breakdown</a></div>
             <div class="pl-field-value">
               <input type="number" name="other_expenses" id="pl_other_expenses" step="0.01" class="form-control form-control-sm" value="0.00" readonly>
+              <div id="pl_other_expenses_calc_hint" class="pl-calc-hint" style="display:none;font-size:0.72rem;color:#b45309;margin-top:2px;"></div>
             </div>
           </div>
           <div class="col-md-3">
             <div class="pl-field-label" style="color:#9a3412;font-weight:bold;">TOTAL EXPENSES (Rs) <a href="javascript:void(0);" onclick="viewTotalExpensesBreakdown()" style="color:#0d6efd;font-size:0.8rem;text-decoration:underline;">View Breakdown</a></div>
             <div class="pl-field-value" style="font-weight:bold;">
               <input type="number" name="total_expenses" id="pl_total_expenses" step="0.01" class="form-control form-control-sm" value="0.00" readonly>
+              <div id="pl_total_expenses_calc_hint" class="pl-calc-hint" style="display:none;font-size:0.72rem;color:#b45309;margin-top:2px;"></div>
             </div>
           </div>
         </div>
       </div>
 
-      <div class="pl-field-group" style="background:#F0F8F2;border:1px solid #DEE2E6;border-radius:5px;padding:10px;margin-bottom:8px;position:relative;">
-        <div style="position:absolute;top:-10px;left:10px;background:#F0F8F2;padding:0 6px;font-size:0.75rem;font-weight:600;color:#495057;">Profitability</div>
+      <div id="pl_profitability_section" class="pl-field-group" style="background:#F0F8F2;border:1px solid #DEE2E6;border-radius:5px;padding:10px;margin-bottom:8px;position:relative;">
+        <div style="position:absolute;top:-10px;left:10px;background:#F0F8F2;padding:0 6px;font-size:0.75rem;font-weight:600;color:#495057;">Profitability <span id="pl_profitability_diff_badge" style="display:none;margin-left:6px;font-size:0.7rem;color:#b45309;background:#FEF3C7;border:1px solid #F59E0B;border-radius:4px;padding:1px 6px;">Calculated values differ from saved — Save to update</span></div>
         <div class="row" style="margin-top:6px;">
           <div class="col-md-4">
             <div class="pl-field-label" style="font-weight:bold;font-size:0.9rem;">NET PROFIT / LOSS (Rs) <a href="javascript:void(0);" onclick="viewNetProfitLossBreakdown()" style="color:#0d6efd;font-size:0.8rem;text-decoration:underline;">View Breakdown</a></div>
             <div class="pl-field-value" style="font-weight:bold;font-size:1.1rem;">
               <input type="number" name="profit_loss_amount" id="pl_profit_loss_amount" step="0.01" class="form-control form-control-sm" value="0.00" readonly>
+              <div id="pl_profit_loss_amount_calc_hint" class="pl-calc-hint" style="display:none;font-size:0.72rem;color:#b45309;margin-top:2px;"></div>
             </div>
           </div>
           <div class="col-md-4">
             <div class="pl-field-label" style="color:#495057;">Material Sales Profit (Rs) <a href="javascript:void(0);" onclick="viewMaterialSalesProfitBreakdown()" style="color:#0d6efd;font-size:0.8rem;text-decoration:underline;">View Breakdown</a></div>
             <div class="pl-field-value">
               <input type="number" name="material_sales_profit" id="pl_material_sales_profit" step="0.01" class="form-control form-control-sm" value="0.00" readonly>
+              <div id="pl_material_sales_profit_calc_hint" class="pl-calc-hint" style="display:none;font-size:0.72rem;color:#b45309;margin-top:2px;"></div>
             </div>
           </div>
           <div class="col-md-4">
             <div class="pl-field-label" style="font-weight:bold;">PROFIT / LOSS STATUS</div>
             <div class="pl-field-value" style="font-weight:bold;">
               <input type="text" id="pl_profit_loss_status" class="form-control form-control-sm" readonly>
+              <div id="pl_profit_loss_status_calc_hint" class="pl-calc-hint" style="display:none;font-size:0.72rem;color:#b45309;margin-top:2px;"></div>
             </div>
           </div>
         </div>
@@ -694,6 +704,158 @@ var monthRangeState = { from: '', to: '' };
 
 populateForm();
 
+function _plNum(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }
+function _plEq(a,b) { return Math.abs(_plNum(a) - _plNum(b)) < 0.005; }
+function _plFmt(v) { return _plNum(v).toFixed(2); }
+
+var _plSavedForMonth = null;
+var _plCalcForMonth = null;
+
+function clearPLCalcHints() {
+  document.querySelectorAll('.pl-calc-hint').forEach(function(el){ el.style.display='none'; el.textContent=''; });
+  var btn = document.getElementById('plApplyCalcWrap'); if (btn) btn.style.display = 'none';
+}
+
+function clearPLDiffHighlights() {
+  ['pl_expenses_section','pl_profitability_section'].forEach(function(id){
+    var el=document.getElementById(id); if(!el) return;
+    el.style.boxShadow=''; el.style.borderColor='#DEE2E6';
+    el.style.background = (id === 'pl_expenses_section') ? '#FFF7ED' : '#F0F8F2';
+  });
+  ['pl_expenses_diff_badge','pl_profitability_diff_badge'].forEach(function(id){
+    var el=document.getElementById(id); if(el) el.style.display='none';
+  });
+  clearPLCalcHints();
+}
+
+function _setCalcHint(fieldId, calcVal, savedVal, isStatus) {
+  var el = document.getElementById(fieldId + '_calc_hint');
+  if (!el) return false;
+  var diff = isStatus ? (String(calcVal||'') !== String(savedVal||'')) : !_plEq(calcVal, savedVal);
+  if (diff) {
+    el.textContent = '(New: ' + (isStatus ? String(calcVal||'') : _plFmt(calcVal)) + ')';
+    el.style.display = 'block';
+    return true;
+  }
+  el.style.display = 'none'; el.textContent = '';
+  return false;
+}
+
+function applyPLDiffHighlights(calc, saved) {
+  ['pl_expenses_section','pl_profitability_section'].forEach(function(id){
+    var el=document.getElementById(id); if(!el) return;
+    el.style.boxShadow=''; el.style.borderColor='#DEE2E6';
+    el.style.background = (id === 'pl_expenses_section') ? '#FFF7ED' : '#F0F8F2';
+  });
+  ['pl_expenses_diff_badge','pl_profitability_diff_badge'].forEach(function(id){
+    var el=document.getElementById(id); if(el) el.style.display='none';
+  });
+  clearPLCalcHints();
+  if (!saved || !calc) return;
+
+  var e1 = _setCalcHint('pl_purchase_expense', calc.purchase_expense, saved.purchase_expense, false);
+  var e2 = _setCalcHint('pl_salary_expense', calc.salary_expense, saved.salary_expense, false);
+  var e3 = _setCalcHint('pl_other_expenses', calc.other_expenses, saved.other_expenses, false);
+  var e4 = _setCalcHint('pl_total_expenses', calc.total_expenses, saved.total_expenses, false);
+  var expenseDiff = e1 || e2 || e3 || e4;
+
+  var p1 = _setCalcHint('pl_profit_loss_amount', calc.profit_loss_amount, saved.profit_loss_amount, false);
+  var p2 = _setCalcHint('pl_material_sales_profit', calc.material_sales_profit, saved.material_sales_profit, false);
+  var p3 = _setCalcHint('pl_profit_loss_status', calc.profit_loss_status, saved.profit_loss_status, true);
+  // Highlight section only when at least one displayed field differs
+  var profitDiff = p1 || p2 || p3;
+
+  if (expenseDiff) {
+    var es=document.getElementById('pl_expenses_section');
+    if(es){ es.style.borderColor='#F59E0B'; es.style.boxShadow='0 0 0 2px rgba(245,158,11,0.25)'; es.style.background='#FFF8E6'; }
+    var eb=document.getElementById('pl_expenses_diff_badge'); if(eb) eb.style.display='inline-block';
+  }
+  if (profitDiff) {
+    var ps=document.getElementById('pl_profitability_section');
+    if(ps){ ps.style.borderColor='#F59E0B'; ps.style.boxShadow='0 0 0 2px rgba(245,158,11,0.25)'; ps.style.background='#FFFBEA'; }
+    var pb=document.getElementById('pl_profitability_diff_badge'); if(pb) pb.style.display='inline-block';
+  }
+  var btn = document.getElementById('plApplyCalcWrap');
+  if (btn) btn.style.display = (expenseDiff || profitDiff) ? '' : 'none';
+}
+
+function getCurrentPLFormData() {
+  return {
+    sales_revenue: document.getElementById('pl_sales_revenue').value,
+    other_income: document.getElementById('pl_other_income').value,
+    salary_expense: document.getElementById('pl_salary_expense').value,
+    purchase_expense: document.getElementById('pl_purchase_expense').value,
+    other_expenses: document.getElementById('pl_other_expenses').value,
+    inhouse_material_value: document.getElementById('pl_inhouse_material_value').value,
+    material_sales_profit: document.getElementById('pl_material_sales_profit').value,
+    total_income: document.getElementById('pl_total_income').value,
+    total_expenses: document.getElementById('pl_total_expenses').value,
+    profit_loss_amount: document.getElementById('pl_profit_loss_amount').value,
+    profit_loss_status: document.getElementById('pl_profit_loss_status').value,
+  };
+}
+
+function refreshPLDiffAgainstSaved() {
+  if (!_plSavedForMonth || !_plCalcForMonth) { clearPLDiffHighlights(); return; }
+  applyPLDiffHighlights(_plCalcForMonth, _plSavedForMonth);
+}
+
+function applyCalculatedPLValues() {
+  if (!_plCalcForMonth) return;
+  var calc = Object.assign({}, _plCalcForMonth);
+  if (_plSavedForMonth && _plSavedForMonth.pl_key) calc.pl_key = _plSavedForMonth.pl_key;
+  if (_plSavedForMonth && _plSavedForMonth.other_income !== undefined) calc.other_income = _plSavedForMonth.other_income;
+  setFormData(calc);
+  // Values now match calculated; clear diff hints (user can Save to persist)
+  clearPLDiffHighlights();
+  var es=document.getElementById('pl_expenses_section');
+  var ps=document.getElementById('pl_profitability_section');
+  [es,ps].forEach(function(el){ if(el){ el.style.borderColor='#F59E0B'; el.style.boxShadow='0 0 0 2px rgba(245,158,11,0.15)'; }});
+  var eb=document.getElementById('pl_expenses_diff_badge'); if(eb){ eb.textContent='Calculated values applied — click Save to persist'; eb.style.display='inline-block'; }
+  var pb=document.getElementById('pl_profitability_diff_badge'); if(pb){ pb.textContent='Calculated values applied — click Save to persist'; pb.style.display='inline-block'; }
+}
+
+function fetchAndApplyPLCalculated(monthYear) {
+  if (!monthYear) { _plSavedForMonth = null; _plCalcForMonth = null; clearPLDiffHighlights(); return; }
+  fetch("{% url 'profit_loss_entry' %}?action=calculate&month_year=" + encodeURIComponent(monthYear), {credentials: 'same-origin'})
+    .then(function(r){ return r.json(); })
+    .then(function(res){
+      if (!res || !res.ok) return;
+      _plSavedForMonth = res.saved || null;
+      _plCalcForMonth = res.calc || null;
+
+      if (_plSavedForMonth) {
+        // If page was just loaded from Generate (plData has calc-only record for same month), keep calc values but show diff hints
+        var wasGenerate = (typeof plData !== 'undefined' && plData.length === 1 && !plData[0].pl_key && plData[0].month_year === monthYear);
+        if (wasGenerate) {
+          var calcShow = Object.assign({}, _plCalcForMonth || {});
+          calcShow.pl_key = _plSavedForMonth.pl_key || '';
+          if (_plSavedForMonth.other_income !== undefined) calcShow.other_income = _plSavedForMonth.other_income;
+          setFormData(calcShow);
+          refreshPLDiffAgainstSaved();
+        } else {
+          // Show SAVED values in controls; show calculated (new) values as bracket hints when different
+          var show = Object.assign({}, _plSavedForMonth);
+          setFormData(show);
+          refreshPLDiffAgainstSaved();
+        }
+      } else {
+        var calc = Object.assign({}, _plCalcForMonth || {});
+        setFormData(calc);
+        clearPLDiffHighlights();
+      }
+    })
+    .catch(function(err){ console.warn('P&L calculate fetch failed', err); });
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  var my = document.getElementById('pl_month_year');
+  if (my) {
+    my.addEventListener('change', function(){ fetchAndApplyPLCalculated(this.value); });
+    if (my.value) { fetchAndApplyPLCalculated(my.value); }
+  }
+});
+
 function generatePL() {
     var monthYear = document.getElementById('pl_month_year').value;
     if (!monthYear) { alert('Please select Year-Month.'); return; }
@@ -744,6 +906,7 @@ function recalcPL() {
     document.getElementById('pl_profit_loss_amount').value = plAmount.toFixed(2);
     document.getElementById('pl_profit_loss_status').value = status;
     applyPLColors();
+    refreshPLDiffAgainstSaved();
 }
 
 function applyPLColors() {
@@ -764,7 +927,10 @@ function loadPL(plKey) {
     var pl = plData.find(function(o) { return String(o.pl_key) === String(plKey); });
     editingPLKey = plKey;
     if (pl) {
+        _plSavedForMonth = pl;
+        _plCalcForMonth = null;
         setFormData(pl);
+        clearPLDiffHighlights();
     } else {
         // Fallback: read the clicked table row directly (e.g. after Generate replaced plData)
         var anchor = document.querySelector('a[onclick*="loadPL(' + "'" + plKey + "'" + ')"]');
@@ -811,6 +977,8 @@ function loadPL(plKey) {
 
 function resetPL() {
     editingPLKey = '';
+    _plSavedForMonth = null;
+    _plCalcForMonth = null;
     document.getElementById('pl_key').value = '';
     document.getElementById('pl_month_year').value = '';
     document.getElementById('pl_sales_revenue').value = '0.00';
@@ -821,6 +989,7 @@ function resetPL() {
     document.getElementById('pl_inhouse_material_value').value = '0.00';
     document.getElementById('pl_material_sales_profit').value = '0.00';
     recalcPL();
+    clearPLDiffHighlights();
 }
 
 function updatePLSummary() {

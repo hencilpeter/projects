@@ -5810,6 +5810,122 @@ def _generate_settlement_invoice_number():
 def profit_loss_entry(request):
     profit_losses = ProfitLoss.objects.all()
 
+    # AJAX: calculate fresh values for a month (same logic as Generate) + return saved values for comparison
+    if request.method == "GET" and request.GET.get("action") == "calculate":
+        from django.http import JsonResponse
+        month_year_raw = request.GET.get("month_year") or ""
+        month = year = None
+        if month_year_raw:
+            try:
+                parts = month_year_raw.split("-")
+                year = int(parts[0]); month = int(parts[1])
+            except Exception:
+                month = year = None
+        if not (month and year):
+            return JsonResponse({"ok": False, "error": "Invalid month_year"}, status=400)
+
+        sales_revenue = Decimal("0")
+        other_income = Decimal("0")
+        salary_expense = Decimal("0")
+        purchase_expense = Decimal("0")
+        other_expenses = Decimal("0")
+        inhouse_material_value = Decimal("0")
+        material_sales_profit = Decimal("0")
+
+        sales_start = datetime(year, month, 1)
+        sales_end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
+
+        sales_qs = Sales.objects.filter(
+            sales_entry_date__gte=sales_start,
+            sales_entry_date__lt=sales_end,
+        )
+        sales_revenue = sales_qs.aggregate(total=Sum('total_amount'))['total'] or Decimal('0')
+
+        salary_categories = ['Employee Salary', 'Mechanic Salary']
+        expense_qs = Expense.objects.filter(
+            expense_date__gte=sales_start,
+            expense_date__lt=sales_end,
+            expense_category__in=salary_categories,
+        )
+        salary_expense = expense_qs.aggregate(total=Sum('expense_amount'))['total'] or Decimal('0')
+
+        purchase_expense, material_sales_profit, _pe_breakdown = _consumption_purchase_expense_and_profit(year, month)
+
+        non_salary_categories = ['Miscellaneous', 'Electricity', 'Spare Parts', 'Transportation', 'Net Processing']
+        other_qs = Expense.objects.filter(
+            expense_date__gte=sales_start,
+            expense_date__lt=sales_end,
+            expense_category__in=non_salary_categories,
+            bill_to='Company',
+        )
+        other_expenses = other_qs.aggregate(total=Sum('expense_amount'))['total'] or Decimal('0')
+
+        twine_stock_items = TwineInventory.objects.filter(month=month, year=year)
+        inhouse_material_value = Decimal("0")
+        for stock_item in twine_stock_items:
+            stock_qty = stock_item.balance or Decimal("0")
+            if stock_qty <= 0:
+                continue
+            material_code = (stock_item.twine or "").split("-")[0].strip()
+            if not material_code:
+                continue
+            latest_purchase = Purchase.objects.filter(
+                material_code=material_code,
+                is_twine=True
+            ).order_by("-delivery_date", "-purchase_key").first()
+            if latest_purchase and latest_purchase.unit_price is not None:
+                unit_price = latest_purchase.unit_price
+                gst_percent = latest_purchase.gst_percent or Decimal("0")
+                material_value = stock_qty * (unit_price + (unit_price * gst_percent / Decimal("100")))
+                inhouse_material_value += material_value
+
+        total_income = sales_revenue
+        total_expenses = salary_expense + purchase_expense + other_expenses
+        profit_loss_amount = total_income - total_expenses
+        if profit_loss_amount > 0:
+            profit_loss_status = "PROFIT"
+        elif profit_loss_amount < 0:
+            profit_loss_status = "LOSS"
+        else:
+            profit_loss_status = "NO PROFIT / NO LOSS"
+
+        calc = {
+            "month": month, "year": year,
+            "month_year": f"{year}-{month:02d}",
+            "sales_revenue": str(sales_revenue),
+            "other_income": "0",
+            "salary_expense": str(salary_expense),
+            "purchase_expense": str(purchase_expense),
+            "other_expenses": str(other_expenses),
+            "inhouse_material_value": str(inhouse_material_value),
+            "material_sales_profit": str(material_sales_profit),
+            "total_income": str(total_income),
+            "total_expenses": str(total_expenses),
+            "profit_loss_amount": str(profit_loss_amount),
+            "profit_loss_status": profit_loss_status,
+        }
+
+        saved = None
+        existing = ProfitLoss.objects.filter(month=month, year=year).first()
+        if existing:
+            saved = {
+                "pl_key": existing.pl_key,
+                "month": existing.month, "year": existing.year,
+                "month_year": f"{existing.year}-{existing.month:02d}",
+                "sales_revenue": str(existing.sales_revenue),
+                "other_income": str(existing.other_income),
+                "salary_expense": str(existing.salary_expense),
+                "purchase_expense": str(existing.purchase_expense),
+                "other_expenses": str(existing.other_expenses),
+                "inhouse_material_value": str(existing.inhouse_material_value),
+                "material_sales_profit": str(existing.material_sales_profit),
+                "total_income": str(existing.total_income),
+                "total_expenses": str(existing.total_expenses),
+                "profit_loss_amount": str(existing.profit_loss_amount),
+                "profit_loss_status": existing.profit_loss_status,
+            }
+        return JsonResponse({"ok": True, "calc": calc, "saved": saved})
+
     if request.method == "POST":
         action = request.POST.get("action")
 
