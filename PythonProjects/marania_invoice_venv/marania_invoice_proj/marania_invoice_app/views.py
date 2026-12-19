@@ -5195,6 +5195,18 @@ def payment_allocation_entry(request):
     # Existing allocations for reference
     existing_allocations = PaymentAllocation.objects.select_related('payment', 'invoice', 'expense', 'opening_balance', 'settlement_invoice').all()
 
+    # Eligible customers for allocation: only customers with unallocated receipts or outstanding balances
+    eligible_codes = set()
+    for p in payment_data:
+        code = (p.get('customer_code') or '').strip()
+        if code:
+            eligible_codes.add(code)
+    for inv in invoice_data:
+        code = (inv.get('customer_code') or '').strip()
+        if code:
+            eligible_codes.add(code)
+    parties = Parties.objects.filter(code__in=eligible_codes).order_by('name')
+
     # Build outstanding summary per customer (only unallocated items)
     balance_history = {}
     for party in parties:
