@@ -81,12 +81,25 @@
             <option value="{{ p }}" {% if p == selected_summary %}selected{% endif %}>{{ p }}</option>
           {% endfor %}
         </select>
-        <button type="button" id="summaryToggleBtn" class="btn btn-sm btn-outline-primary py-0 px-2 ms-auto" data-bs-toggle="collapse" data-bs-target="#inventorySummaryDetail" aria-expanded="true" aria-controls="inventorySummaryDetail" title="Expand / collapse monthly summary">
+        {% if summary_has_diff %}
+        <form method="POST" action="{% url 'twine_inventory_entry' %}" class="ms-auto m-0" onsubmit="return confirm('Save calculated values for all rows in this month?');">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="save_calculated">
+          <input type="hidden" name="summary_month_year" value="{{ selected_summary }}">
+          <button type="submit" class="btn btn-sm btn-outline-warning py-0 px-2" id="tiSaveAllCalcBtn">Save All Calculated</button>
+        </form>
+        {% endif %}
+        <button type="button" id="summaryToggleBtn" class="btn btn-sm btn-outline-primary py-0 px-2 {% if not summary_has_diff %}ms-auto{% endif %}" data-bs-toggle="collapse" data-bs-target="#inventorySummaryDetail" aria-expanded="true" aria-controls="inventorySummaryDetail" title="Expand / collapse monthly summary">
           <span id="summaryToggleLabel">Less</span> <i class="bi bi-chevron-up"></i>
         </button>
       </div>
       <div class="collapse show" id="inventorySummaryDetail">
       {% if inventory_summary %}
+      {% if summary_has_diff %}
+      <div class="mb-2">
+        <span class="text-muted" style="font-size:0.78rem;">If calculated values differ from saved, the new calculated value is shown in brackets. Save to update.</span>
+      </div>
+      {% endif %}
       <div class="table-responsive">
         <table class="table table-sm table-bordered align-middle mb-0" id="inventory-summary-table">
           <thead class="table-light">
@@ -98,18 +111,44 @@
               <th class="text-end balance-col">Balance (KG)</th>
               <th class="text-end">Daily Usage (KG)</th>
               <th class="text-end">Days Left</th>
+              <th class="text-center">Action</th>
             </tr>
           </thead>
           <tbody id="inventory-summary-body">
             {% for s in inventory_summary %}
-            <tr>
+            <tr class="{% if s.has_diff %}table-warning{% endif %}">
               <td>{{ s.twine_code }}</td>
               <td class="text-end">{{ s.opening_stock|floatformat:2 }}</td>
-              <td class="text-end">{{ s.stock_in|floatformat:2 }}</td>
-              <td class="text-end">{{ s.sales_out|floatformat:2 }}</td>
-              <td class="text-end balance-col">{{ s.balance|floatformat:2 }}</td>
+              <td class="text-end">
+                {{ s.stock_in|floatformat:2 }}
+                {% if s.diff_stock_in %}<span style="font-size:0.72rem;color:#b45309;margin-left:4px;">(New: {{ s.calc_stock_in|floatformat:2 }})</span>{% endif %}
+              </td>
+              <td class="text-end">
+                {{ s.sales_out|floatformat:2 }}
+                {% if s.diff_sales_out %}<span style="font-size:0.72rem;color:#b45309;margin-left:4px;">(New: {{ s.calc_sales_out|floatformat:2 }})</span>{% endif %}
+              </td>
+              <td class="text-end balance-col">
+                {{ s.balance|floatformat:2 }}
+                {% if s.diff_balance %}<span style="font-size:0.72rem;color:#b45309;margin-left:4px;">(New: {{ s.calc_balance|floatformat:2 }})</span>{% endif %}
+              </td>
               <td class="text-end">{{ s.daily_usage|floatformat:2 }}</td>
-              <td class="text-end {% if s.days_left is not None and s.days_left < 10 %}text-danger fw-bold{% endif %}">{{ s.days_left|default:"—" }}</td>
+              <td class="text-end {% if s.days_left is not None and s.days_left < 10 %}text-danger fw-bold{% endif %}">
+                {{ s.days_left|default:"—" }}
+                {% if s.diff_days_left %}<span style="font-size:0.72rem;color:#b45309;margin-left:4px;">(New: {{ s.calc_days_left|default:"—" }})</span>{% endif %}
+              </td>
+              <td class="text-center">
+                {% if s.has_diff %}
+                <form method="POST" action="{% url 'twine_inventory_entry' %}" class="m-0">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="save_calculated">
+                  <input type="hidden" name="ti_key" value="{{ s.ti_key }}">
+                  <input type="hidden" name="summary_month_year" value="{{ selected_summary }}">
+                  <button type="submit" class="btn btn-sm btn-warning py-0 px-2" title="Save calculated values for this row">Save</button>
+                </form>
+                {% else %}
+                <span class="text-muted" style="font-size:0.75rem;">-</span>
+                {% endif %}
+              </td>
             </tr>
             {% endfor %}
           </tbody>
@@ -122,6 +161,7 @@
               <td class="text-end" id="summary-total-balance">—</td>
               <td class="text-end" id="summary-total-daily">—</td>
               <td class="text-end">—</td>
+              <td></td>
             </tr>
           </tfoot>
         </table>

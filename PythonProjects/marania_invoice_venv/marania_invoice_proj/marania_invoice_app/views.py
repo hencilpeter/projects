@@ -6382,6 +6382,7 @@ def twine_inventory_entry(request):
     from decimal import Decimal
     from django.http import JsonResponse
     import json
+    import math as _math
 
     twine_inventories = TwineInventory.objects.all()
     materials = Materials.objects.all()
@@ -6434,6 +6435,97 @@ def twine_inventory_entry(request):
 
     if request.method == "POST":
         action = request.POST.get("action")
+
+        if action == "save_calculated":
+            # Recompute live values server-side and save to the selected record(s)
+            def _calc_live_for_entry(entry, summary_year, summary_month):
+                twine_full = (entry.twine or '').strip()
+                twine_code = twine_full.split('-')[0].strip() if '-' in twine_full else twine_full
+                opening_val = float(entry.opening_stock or 0)
+                stock_val = 0.0
+                try:
+                    from .models import Materials as _M, Product as _P
+                    _mat = _M.objects.filter(code=twine_code).first()
+                    _syns = [twine_code]
+                    if _mat and _mat.name:
+                        _syns.append(_mat.name)
+                    _syns.extend(list(_P.objects.filter(material__code=twine_code).values_list('code', flat=True)))
+                    for _pur in Purchase.objects.filter(is_twine=True, delivery_date__year=summary_year, delivery_date__month=summary_month):
+                        _mc = _pur.material_code or ''
+                        _m = _pur.material or ''
+                        _match = False
+                        if _mc and _mc in _syns:
+                            _match = True
+                        elif _m and any(s in _m for s in _syns):
+                            _match = True
+                        elif _m and twine_code in _m:
+                            _match = True
+                        elif _mc and _mat and _mat.name and _mat.name in _mc:
+                            _match = True
+                        if _match and _pur.quantity_weight:
+                            stock_val += float(_pur.quantity_weight)
+                except Exception:
+                    stock_val = float(entry.stock_in or 0)
+                waste_val = float(entry.waste_used or 0)
+                cons = _sales_twine_consumption(summary_year, summary_month)
+                sales_val = float(cons.get(twine_code, 0) or 0)
+                balance_val = opening_val + stock_val - sales_val - waste_val
+                daily_val = float(entry.daily_usage or 0)
+                if daily_val > 0 and balance_val > 0:
+                    days_val = _math.ceil(balance_val / daily_val)
+                elif daily_val > 0 and balance_val <= 0:
+                    days_val = 0
+                else:
+                    days_val = None
+                # est stock out date (same basis as refresh)
+                est_stock_out_date = None
+                if daily_val > 0 and balance_val > 0:
+                    from datetime import date as _date, timedelta as _td
+                    est_stock_out_date = _date.today() + _td(days=int(days_val)) if days_val is not None else None
+                return stock_val, sales_val, balance_val, days_val, est_stock_out_date
+
+            pk = request.POST.get("ti_key")
+            month_year_raw = request.POST.get("summary_month_year") or ""
+            updated = 0
+            if pk:
+                entry = TwineInventory.objects.filter(ti_key=pk).first()
+                if entry and entry.month and entry.year:
+                    s_in, s_out, bal, days, est_dt = _calc_live_for_entry(entry, entry.year, entry.month)
+                    entry.stock_in = Decimal(str(round(s_in, 2)))
+                    entry.sales_out = Decimal(str(round(s_out, 2)))
+                    entry.balance = Decimal(str(round(bal, 2)))
+                    entry.days_left = days
+                    if est_dt is not None:
+                        entry.est_stock_out_date = est_dt
+                    entry.save()
+                    updated = 1
+            elif month_year_raw:
+                try:
+                    parts = month_year_raw.split("-")
+                    y = int(parts[0]); m = int(parts[1])
+                except Exception:
+                    y = m = None
+                if y and m:
+                    for entry in TwineInventory.objects.filter(month=m, year=y):
+                        s_in, s_out, bal, days, est_dt = _calc_live_for_entry(entry, y, m)
+                        entry.stock_in = Decimal(str(round(s_in, 2)))
+                        entry.sales_out = Decimal(str(round(s_out, 2)))
+                        entry.balance = Decimal(str(round(bal, 2)))
+                        entry.days_left = days
+                        if est_dt is not None:
+                            entry.est_stock_out_date = est_dt
+                        entry.save()
+                        updated += 1
+            if updated:
+                messages.success(request, f"Calculated twine inventory values saved ({updated} record(s)).")
+            else:
+                messages.warning(request, "No twine inventory record(s) updated.")
+            # preserve selected summary period
+            redirect_month_year = month_year_raw or request.POST.get("month_year") or ""
+            if redirect_month_year:
+                from django.urls import reverse as _reverse
+                return redirect(f"{_reverse('twine_inventory_entry')}?month_year={redirect_month_year}")
+            return redirect("twine_inventory_entry")
 
         if action == "delete":
             pk = request.POST.get("ti_key")
@@ -6740,33 +6832,61 @@ def twine_inventory_entry(request):
             stock_val = float(e.stock_in or 0)
         waste_val = float(e.waste_used or 0)
         sales_val = float(_summary_consumption.get(twine_code, 0) or 0)
-        # Balance / Days Left use the same logic, but with live Sales Out so the
-        # columns add up: Balance = Opening + Stock In - Sales Out (live) - Waste
-        balance_val = opening_val + stock_val - sales_val - waste_val
+        # Calculated (live) values
+        calc_stock_in = stock_val
+        calc_sales_out = sales_val
+        calc_balance = opening_val + calc_stock_in - calc_sales_out - waste_val
         daily_val = float(e.daily_usage or 0)
-        if e.days_left is not None:
-            days_val = e.days_left
-        elif daily_val > 0 and balance_val > 0:
-            days_val = _math.ceil(balance_val / daily_val)
+        # Recalculate days_left from calculated balance when possible
+        if daily_val > 0 and calc_balance > 0:
+            calc_days_left = _math.ceil(calc_balance / daily_val)
+        elif daily_val > 0 and calc_balance <= 0:
+            calc_days_left = 0
         else:
-            days_val = None
+            calc_days_left = None
+
+        # Saved values (from DB record)
+        saved_stock_in = float(e.stock_in or 0)
+        saved_sales_out = float(e.sales_out or 0)
+        saved_balance = float(e.balance or 0)
+        saved_days_left = e.days_left
+
+        def _diff(a,b): 
+            try:
+                return abs(float(a) - float(b)) >= 0.005
+            except Exception:
+                return str(a) != str(b)
+
         inventory_summary.append({
+            'ti_key': e.ti_key,
             'twine_code': twine_code,
             'twine': twine_full,
             'opening_stock': opening_val,
-            'stock_in': stock_val,
-            'sales_out': sales_val,
+            # show saved as main; expose calculated for diff display
+            'stock_in': saved_stock_in,
+            'sales_out': saved_sales_out,
             'waste_used': waste_val,
-            'balance': balance_val,
+            'balance': saved_balance,
             'daily_usage': daily_val,
-            'days_left': days_val,
+            'days_left': saved_days_left,
+            'calc_stock_in': calc_stock_in,
+            'calc_sales_out': calc_sales_out,
+            'calc_balance': calc_balance,
+            'calc_days_left': calc_days_left,
+            'diff_stock_in': _diff(calc_stock_in, saved_stock_in),
+            'diff_sales_out': _diff(calc_sales_out, saved_sales_out),
+            'diff_balance': _diff(calc_balance, saved_balance),
+            'diff_days_left': (calc_days_left != saved_days_left),
+            'has_diff': _diff(calc_stock_in, saved_stock_in) or _diff(calc_sales_out, saved_sales_out) or _diff(calc_balance, saved_balance) or (calc_days_left != saved_days_left),
         })
 
+    summary_has_diff = any(x.get('has_diff') for x in inventory_summary)
     return render(request, "marania_invoice_app/twine_inventory_entry.html", {
         "twine_inventories": twine_inventories,
         "ti_json": ti_json,
         "materials": materials,
         "inventory_summary": inventory_summary,
+        "summary_has_diff": summary_has_diff,
         "summary_month": summary_month,
         "summary_year": summary_year,
         "available_periods": available_periods,
