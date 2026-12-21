@@ -194,7 +194,7 @@ path('analytics/pwa/load/<int:pk>/', views.load_pwa_view, name='load_pwa'),
 
 # Reports
 path('reports/outstanding-payment-list', views.outstanding_payment_list_view, name='outstanding_payment_list'),
-path('reports/statement-preparation', views.customer_statement_view, name='customer_statement'),
+path('reports/customer-statement', views.customer_statement_view, name='customer_statement'),
 
 # excel 
 path('sheets/salesview', views.sheet_sales_view, name="sheet_sales_view"),

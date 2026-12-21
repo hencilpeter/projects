@@ -7790,7 +7790,7 @@ def customer_statement_view(request):
             writer.writerow(['Customer', selected_party.name])
             writer.writerow(['Period', f"{start_date.strftime('%d-%b-%Y')} to {end_date.strftime('%d-%b-%Y') if end_date else 'Open-ended'}"])
             writer.writerow([])
-            writer.writerow(['Date', 'Particulars', 'Vch Type', 'Vch No.', 'Debit', 'Credit', 'Balance', 'Dr/Cr'])
+            writer.writerow(['Date', 'Particulars', 'Transaction Type', 'Document No.', 'Debit', 'Credit', 'Balance', 'Dr/Cr'])
             writer.writerow([
                 start_date.strftime('%d-%b-%Y'), 'Opening Balance', '', '',
                 opening_debit if opening_debit else '', opening_credit if opening_credit else '',

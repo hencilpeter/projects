@@ -1,11 +1,11 @@
 {% extends "partials/base.html" %}
 
-{% block title %}Statement Preparation{% endblock %}
+{% block title %}Customer Statement{% endblock %}
 
 {% block main %}
 <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
   <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom no-print">
-    <h1 class="h2">Statement Preparation</h1>
+    <h1 class="h2">Customer Statement</h1>
     <h5 class="text-muted mb-0">Report Date: {{ today|date:"Y-m-d" }}</h5>
   </div>
 
@@ -111,8 +111,8 @@
               <tr>
                 <th style="width:9%;">Date</th>
                 <th style="width:30%;">Particulars</th>
-                <th style="width:13%;">Vch Type</th>
-                <th style="width:15%;">Vch No.</th>
+                <th style="width:13%;">Transaction Type</th>
+                <th style="width:15%;">Document No.</th>
                 <th class="text-end" style="width:11%;">Debit</th>
                 <th class="text-end" style="width:11%;">Credit</th>
                 <th class="text-end" style="width:11%;">Balance</th>
