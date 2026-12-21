@@ -6,18 +6,28 @@
 <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
   <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
     <h1 class="h2">Invoice Aging Report</h1>
+    <h5 class="text-muted mb-0">Report Date: {{ today|date:"Y-m-d" }}</h5>
   </div>
 
   <div class="card shadow-sm">
     <div class="card-body">
       <!-- Filters and Export Options -->
-      <div class="row mb-3 align-items-end">
-        <div class="col-md-3">
+      <div class="row mb-3 align-items-end g-2">
+        <div class="col-md-2">
           <label class="form-label">Group By</label>
           <select class="form-select" id="group_by" onchange="changeGroupBy()">
             <option value="customer" {% if group_by == 'customer' %}selected{% endif %}>Customer</option>
             <option value="age" {% if group_by == 'age' %}selected{% endif %}>Age Bucket</option>
             <option value="none" {% if group_by == 'none' %}selected{% endif %}>No Grouping</option>
+          </select>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">Customer</label>
+          <select class="form-select" id="customer" onchange="changeGroupBy()">
+            <option value="">All Customers</option>
+            {% for c in customer_options %}
+              <option value="{{ c.code }}" {% if selected_customer == c.code %}selected{% endif %}>{{ c.code }}-{{ c.name }}</option>
+            {% endfor %}
           </select>
         </div>
         <div class="col-md-3">
@@ -27,21 +37,38 @@
             <option value="0" {% if not show_credit %}selected{% endif %}>Hide (actual aging only)</option>
           </select>
         </div>
-        <div class="col-md-3">
-          <label class="form-label">Export As</label>
+        <div class="col-md-4">
+          <label class="form-label">Export Columns</label>
+          <select class="form-select" id="export_columns" onchange="exportColumnsChanged()">
+            <option value="full" {% if export_columns == 'full' %}selected{% endif %}>Full Report (internal — all columns)</option>
+            <option value="customer_detail" {% if export_columns == 'customer_detail' %}selected{% endif %}>Customer Share — Open Items Detail</option>
+            <option value="customer_summary" {% if export_columns == 'customer_summary' %}selected{% endif %}>Customer Share — Summary by Customer</option>
+          </select>
+        </div>
+      </div>
+      <div class="row mb-3 g-2 align-items-center">
+        <div class="col-md-8">
+          <span class="text-muted" style="font-size:0.8rem;">
+            <strong>Customer Share — Open Items Detail:</strong> Reference #, Date, Customer, Type, Outstanding, Projected Remaining, Age Days, Age Bucket.
+            <strong>Customer Share — Summary by Customer:</strong> Customer, Open Items, Total Outstanding, Unallocated Credit, Net After Credit, Excess Credit.
+          </span>
+        </div>
+        <div class="col-md-4">
           <div class="btn-group w-100">
             <button class="btn btn-outline-success" onclick="exportReport('csv')">
-              <i class="bi bi-file-earmark-csv"></i> CSV
+              <i class="bi bi-file-earmark-csv"></i> Download CSV
             </button>
             <button class="btn btn-outline-danger" onclick="exportReport('pdf')">
-              <i class="bi bi-file-earmark-pdf"></i> PDF
+              <i class="bi bi-file-earmark-pdf"></i> Download PDF
             </button>
           </div>
         </div>
-        <div class="col-md-3 text-end">
-          <h5 class="text-muted mb-0">Report Date: {{ today|date:"Y-m-d" }}</h5>
-        </div>
       </div>
+      {% if selected_customer %}
+      <div class="alert alert-info py-1 px-2 mb-3" style="font-size:0.82rem;">
+        Showing only customer: <strong>{{ selected_customer }}</strong> — <a href="?group_by={{ group_by }}&show_credit={% if show_credit %}1{% else %}0{% endif %}&export_columns={{ export_columns }}">Show all customers</a>
+      </div>
+      {% endif %}
 
       <!-- Summary Stats -->
       <div class="row mb-3">
@@ -289,16 +316,31 @@
 </main>
 
 <script>
+function buildReportQuery(extra) {
+  var params = new URLSearchParams();
+  params.set('group_by', document.getElementById('group_by').value);
+  params.set('show_credit', document.getElementById('show_credit').value);
+  params.set('customer', document.getElementById('customer').value);
+  params.set('export_columns', document.getElementById('export_columns').value);
+  if (extra) {
+    Object.keys(extra).forEach(function(k) { params.set(k, extra[k]); });
+  }
+  return '?' + params.toString();
+}
+
 function changeGroupBy() {
-  var groupBy = document.getElementById('group_by').value;
-  var showCredit = document.getElementById('show_credit').value;
-  window.location.href = '?group_by=' + groupBy + '&show_credit=' + showCredit;
+  window.location.href = buildReportQuery();
+}
+
+function exportColumnsChanged() {
+  // Keep current view state; only affects the next download (and refreshes URL state)
+  if (window.history && window.history.replaceState) {
+    window.history.replaceState(null, '', buildReportQuery());
+  }
 }
 
 function exportReport(format) {
-  var groupBy = document.getElementById('group_by').value;
-  var showCredit = document.getElementById('show_credit').value;
-  window.location.href = '?group_by=' + groupBy + '&show_credit=' + showCredit + '&export=' + format;
+  window.location.href = buildReportQuery({export: format});
 }
 </script>
 {% endblock %}

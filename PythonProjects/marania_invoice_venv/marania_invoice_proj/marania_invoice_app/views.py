@@ -7295,6 +7295,31 @@ def invoice_aging_report(request):
             else:
                 it['coverage'] = 'partial'
 
+    # Customer filter + export column-set options
+    customer_filter = request.GET.get('customer', '')
+    export_columns = request.GET.get('export_columns', 'full')
+    if export_columns not in ('full', 'customer_detail', 'customer_summary'):
+        export_columns = 'full'
+
+    # Customer dropdown: customers present in this report (open items or credit-only)
+    customer_options_map = {}
+    for item in aging_data:
+        code = item['customer_code'] or ''
+        if code:
+            customer_options_map.setdefault(code, item['customer_name'] or party_names.get(code, ''))
+    for code, credit in credit_by_customer.items():
+        if credit > 0 and code and code not in customer_options_map:
+            customer_options_map[code] = party_names.get(code, '')
+    customer_options = [{'code': k, 'name': v} for k, v in customer_options_map.items()]
+    customer_options.sort(key=lambda x: (x['name'] or '').lower())
+
+    if customer_filter:
+        aging_data = [i for i in aging_data if (i['customer_code'] or '') == customer_filter]
+
+    display_by_customer = defaultdict(list)
+    for item in aging_data:
+        display_by_customer[item['customer_code'] or ''].append(item)
+
     # Group data based on selection
     customer_group_summary = {}
     if group_by == 'customer':
@@ -7334,7 +7359,9 @@ def invoice_aging_report(request):
     # Customers that have unallocated credit but no open debit items in this report
     unallocated_only_customers = []
     for code, credit in credit_by_customer.items():
-        if credit > 0 and code not in by_customer:
+        if customer_filter and code != customer_filter:
+            continue
+        if credit > 0 and code not in display_by_customer:
             unallocated_only_customers.append({
                 'customer_code': code,
                 'unallocated_credit': credit.quantize(q2),
@@ -7349,7 +7376,7 @@ def invoice_aging_report(request):
     total_credit_in_report = Decimal('0')
     net_outstanding = Decimal('0')
     excess_credit = Decimal('0')
-    for code, items in by_customer.items():
+    for code, items in display_by_customer.items():
         cust_out = sum((i['outstanding'] or Decimal('0')) for i in items)
         credit = credit_by_customer.get(code, Decimal('0'))
         credit_pos = credit if credit > 0 else Decimal('0')
@@ -7358,6 +7385,30 @@ def invoice_aging_report(request):
             net_outstanding += cust_out - credit_pos
         elif credit_pos > cust_out:
             excess_credit += credit_pos - cust_out
+
+    # Per-customer summary rows (used by the 'Customer Summary' downloadable column set)
+    summary_codes = list(display_by_customer.keys())
+    if not customer_filter:
+        for c in unallocated_only_customers:
+            if c['customer_code'] not in summary_codes:
+                summary_codes.append(c['customer_code'])
+    customer_summary_rows = []
+    for code in summary_codes:
+        items = display_by_customer.get(code, [])
+        cust_out = sum((i['outstanding'] or Decimal('0')) for i in items)
+        credit = credit_by_customer.get(code, Decimal('0'))
+        credit_pos = credit if credit > 0 else Decimal('0')
+        name = items[0]['customer_name'] if items else party_names.get(code, '')
+        customer_summary_rows.append({
+            'customer_code': code,
+            'customer_name': name,
+            'open_items': len(items),
+            'outstanding': cust_out,
+            'credit': credit,
+            'net': cust_out - credit_pos if cust_out > credit_pos else Decimal('0'),
+            'excess': credit_pos - cust_out if credit_pos > cust_out else Decimal('0'),
+        })
+    customer_summary_rows.sort(key=lambda r: (r['customer_name'] or '').lower())
 
     # Calculate outstanding by age buckets
     age_bucket_totals = {
@@ -7372,32 +7423,59 @@ def invoice_aging_report(request):
     if export_format == 'csv':
         response = HttpResponse(content_type='text/csv')
         response['Content-Disposition'] = 'attachment; filename="invoice_aging_report.csv"'
-
         writer = csv.writer(response)
-        writer.writerow([
-            'Reference Number', 'Date', 'Customer Code', 'Customer Name', 'Type',
-            'Gross Total', 'Total Allocated', 'Outstanding', 'Age Days',
-            'Age Bucket', 'Status', 'Customer Unallocated Credit',
-            'Projected Coverage', 'Projected Remaining'
-        ])
 
-        for item in aging_data:
+        if export_columns == 'customer_summary':
             writer.writerow([
-                item['invoice_number'],
-                item['invoice_date'],
-                item['customer_code'],
-                item['customer_name'],
-                item['item_type'],
-                item['gross_total'],
-                item['total_allocated'],
-                item['outstanding'],
-                item['age_days'],
-                item['age_bucket'],
-                item['payment_status'],
-                item['customer_credit'],
-                item['coverage'],
-                item['projected_remaining'],
+                'Customer Code', 'Customer Name', 'Open Items', 'Total Outstanding',
+                'Unallocated Credit', 'Net After Credit (Projected)', 'Excess Credit'
             ])
+            for row in customer_summary_rows:
+                writer.writerow([
+                    row['customer_code'], row['customer_name'], row['open_items'],
+                    row['outstanding'], row['credit'], row['net'], row['excess'],
+                ])
+        elif export_columns == 'customer_detail':
+            writer.writerow([
+                'Reference Number', 'Date', 'Customer Code', 'Customer Name', 'Type',
+                'Outstanding', 'Projected Remaining', 'Age Days', 'Age Bucket'
+            ])
+            for item in aging_data:
+                writer.writerow([
+                    item['invoice_number'],
+                    item['invoice_date'],
+                    item['customer_code'],
+                    item['customer_name'],
+                    item['item_type'],
+                    item['outstanding'],
+                    item['projected_remaining'],
+                    item['age_days'],
+                    item['age_bucket'],
+                ])
+        else:
+            writer.writerow([
+                'Reference Number', 'Date', 'Customer Code', 'Customer Name', 'Type',
+                'Gross Total', 'Total Allocated', 'Outstanding', 'Age Days',
+                'Age Bucket', 'Status', 'Customer Unallocated Credit',
+                'Projected Coverage', 'Projected Remaining'
+            ])
+            for item in aging_data:
+                writer.writerow([
+                    item['invoice_number'],
+                    item['invoice_date'],
+                    item['customer_code'],
+                    item['customer_name'],
+                    item['item_type'],
+                    item['gross_total'],
+                    item['total_allocated'],
+                    item['outstanding'],
+                    item['age_days'],
+                    item['age_bucket'],
+                    item['payment_status'],
+                    item['customer_credit'],
+                    item['coverage'],
+                    item['projected_remaining'],
+                ])
 
         return response
 
@@ -7417,6 +7495,9 @@ def invoice_aging_report(request):
             'total_unallocated_credit': total_credit_in_report,
             'net_outstanding': net_outstanding,
             'unallocated_only_customers': unallocated_only_customers,
+            'export_columns': export_columns,
+            'customer_summary_rows': customer_summary_rows,
+            'selected_customer': customer_filter,
         })
 
         html = HTML(string=html_string)
@@ -7441,6 +7522,9 @@ def invoice_aging_report(request):
         'excess_credit': excess_credit,
         'unallocated_only_customers': unallocated_only_customers,
         'age_bucket_totals': age_bucket_totals,
+        'customer_options': customer_options,
+        'selected_customer': customer_filter,
+        'export_columns': export_columns,
     })
 
 def trend_analytics(request):
