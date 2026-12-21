@@ -46,6 +46,37 @@
           </select>
         </div>
       </div>
+      <div class="row mb-2 g-2 align-items-end">
+        <div class="col-md-3">
+          <label class="form-label">Age Range</label>
+          <select class="form-select" id="age_range" onchange="onAgeRangeChange()">
+            <option value="all" {% if age_range == 'all' %}selected{% endif %}>All Ages</option>
+            <option value="above_30" {% if age_range == 'above_30' %}selected{% endif %}>Above 30 Days</option>
+            <option value="above_60" {% if age_range == 'above_60' %}selected{% endif %}>Above 60 Days (2 Months)</option>
+            <option value="above_90" {% if age_range == 'above_90' %}selected{% endif %}>Above 90 Days</option>
+            <option value="above_120" {% if age_range == 'above_120' %}selected{% endif %}>Above 120 Days</option>
+            <option value="0_30" {% if age_range == '0_30' %}selected{% endif %}>0-30 Days</option>
+            <option value="31_60" {% if age_range == '31_60' %}selected{% endif %}>31-60 Days</option>
+            <option value="61_90" {% if age_range == '61_90' %}selected{% endif %}>61-90 Days</option>
+            <option value="91_120" {% if age_range == '91_120' %}selected{% endif %}>91-120 Days</option>
+            <option value="120_plus" {% if age_range == '120_plus' %}selected{% endif %}>120+ Days</option>
+            <option value="custom" {% if age_range == 'custom' %}selected{% endif %}>Custom Range (Min / Max Days)</option>
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label">Min Age (Days)</label>
+          <input type="number" min="0" step="1" class="form-control" id="min_age" value="{{ min_age_value }}" placeholder="e.g. 30" onchange="onCustomAgeChange()">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label">Max Age (Days)</label>
+          <input type="number" min="0" step="1" class="form-control" id="max_age" value="{{ max_age_value }}" placeholder="optional" onchange="onCustomAgeChange()">
+        </div>
+        <div class="col-md-5">
+          <span class="text-muted" style="font-size:0.78rem;">
+            Filter rows by age in days. Use a preset (e.g. Above 60 Days = above 2 months) or enter Min / Max days for a custom range.
+          </span>
+        </div>
+      </div>
       <div class="row mb-3 g-2 align-items-center">
         <div class="col-md-8">
           <span class="text-muted" style="font-size:0.8rem;">
@@ -64,9 +95,9 @@
           </div>
         </div>
       </div>
-      {% if selected_customer %}
+      {% if selected_customer or age_filter_label %}
       <div class="alert alert-info py-1 px-2 mb-3" style="font-size:0.82rem;">
-        Showing only customer: <strong>{{ selected_customer }}</strong> — <a href="?group_by={{ group_by }}&show_credit={% if show_credit %}1{% else %}0{% endif %}&export_columns={{ export_columns }}">Show all customers</a>
+        Showing only: {% if selected_customer %}customer <strong>{{ selected_customer }}</strong>{% endif %}{% if selected_customer and age_filter_label %} &amp; {% endif %}{% if age_filter_label %}age <strong>{{ age_filter_label }}</strong>{% endif %} — <a href="?group_by={{ group_by }}&show_credit={% if show_credit %}1{% else %}0{% endif %}&export_columns={{ export_columns }}{% if selected_customer %}&customer={{ selected_customer|urlencode }}{% endif %}">Clear filter(s)</a>
       </div>
       {% endif %}
 
@@ -297,10 +328,32 @@ function buildReportQuery(extra) {
   params.set('show_credit', document.getElementById('show_credit').value);
   params.set('customer', document.getElementById('customer').value);
   params.set('export_columns', document.getElementById('export_columns').value);
+  var ageRange = document.getElementById('age_range').value;
+  params.set('age_range', ageRange);
+  if (ageRange === 'custom') {
+    var minAge = document.getElementById('min_age').value;
+    var maxAge = document.getElementById('max_age').value;
+    if (minAge !== '') params.set('min_age', minAge);
+    if (maxAge !== '') params.set('max_age', maxAge);
+  }
   if (extra) {
     Object.keys(extra).forEach(function(k) { params.set(k, extra[k]); });
   }
   return '?' + params.toString();
+}
+
+function onAgeRangeChange() {
+  var ageRange = document.getElementById('age_range').value;
+  if (ageRange !== 'custom') {
+    document.getElementById('min_age').value = '';
+    document.getElementById('max_age').value = '';
+  }
+  changeGroupBy();
+}
+
+function onCustomAgeChange() {
+  document.getElementById('age_range').value = 'custom';
+  changeGroupBy();
 }
 
 function changeGroupBy() {

@@ -7307,11 +7307,50 @@ def invoice_aging_report(request):
             else:
                 it['coverage'] = 'partial'
 
-    # Customer filter + export column-set options
+    # Customer / age filters + export column-set options
     customer_filter = request.GET.get('customer', '')
     export_columns = request.GET.get('export_columns', 'full')
     if export_columns not in ('full', 'customer_detail', 'customer_summary'):
         export_columns = 'full'
+
+    age_range = request.GET.get('age_range', 'all') or 'all'
+    min_age_raw = (request.GET.get('min_age') or '').strip()
+    max_age_raw = (request.GET.get('max_age') or '').strip()
+    preset_bounds = {
+        'above_30': (31, None, 'Above 30 Days'),
+        'above_60': (61, None, 'Above 60 Days (2 Months)'),
+        'above_90': (91, None, 'Above 90 Days'),
+        'above_120': (121, None, 'Above 120 Days'),
+        '0_30': (0, 30, '0-30 Days'),
+        '31_60': (31, 60, '31-60 Days'),
+        '61_90': (61, 90, '61-90 Days'),
+        '91_120': (91, 120, '91-120 Days'),
+        '120_plus': (121, None, '120+ Days'),
+    }
+    if age_range not in preset_bounds and age_range not in ('all', 'custom'):
+        age_range = 'all'
+    min_days = None
+    max_days = None
+    age_filter_label = ''
+    if age_range in preset_bounds:
+        min_days, max_days, age_filter_label = preset_bounds[age_range]
+    elif age_range == 'custom' or (age_range == 'all' and (min_age_raw or max_age_raw)):
+        if age_range == 'all' and (min_age_raw or max_age_raw):
+            age_range = 'custom'
+        try:
+            min_days = int(min_age_raw) if min_age_raw else None
+        except ValueError:
+            min_days = None
+        try:
+            max_days = int(max_age_raw) if max_age_raw else None
+        except ValueError:
+            max_days = None
+        parts = []
+        if min_days is not None:
+            parts.append(f'Min {min_days} Days')
+        if max_days is not None:
+            parts.append(f'Max {max_days} Days')
+        age_filter_label = ' & '.join(parts) if parts else ''
 
     # Customer dropdown: customers present in this report (open items or credit-only)
     customer_options_map = {}
@@ -7327,6 +7366,12 @@ def invoice_aging_report(request):
 
     if customer_filter:
         aging_data = [i for i in aging_data if (i['customer_code'] or '') == customer_filter]
+    if min_days is not None or max_days is not None:
+        aging_data = [
+            i for i in aging_data
+            if (min_days is None or i['age_days'] >= min_days)
+            and (max_days is None or i['age_days'] <= max_days)
+        ]
 
     display_by_customer = defaultdict(list)
     for item in aging_data:
@@ -7509,6 +7554,7 @@ def invoice_aging_report(request):
             'export_columns': export_columns,
             'customer_summary_rows': customer_summary_rows,
             'selected_customer': customer_filter,
+            'age_filter_label': age_filter_label,
         })
 
         html = HTML(string=html_string)
@@ -7536,6 +7582,10 @@ def invoice_aging_report(request):
         'customer_options': customer_options,
         'selected_customer': customer_filter,
         'export_columns': export_columns,
+        'age_range': age_range,
+        'min_age_value': min_age_raw if age_range == 'custom' else '',
+        'max_age_value': max_age_raw if age_range == 'custom' else '',
+        'age_filter_label': age_filter_label,
     })
 
 def _format_inr(value):

@@ -75,6 +75,7 @@
     <p>Report Date: {{ today|date:"Y-m-d" }}</p>
     <p>Group By: {% if group_by == 'customer' %}Customer{% elif group_by == 'age' %}Age Bucket{% else %}No Grouping{% endif %}
       {% if selected_customer %} &nbsp;|&nbsp; Customer: {{ selected_customer }}{% endif %}
+      {% if age_filter_label %} &nbsp;|&nbsp; Age: {{ age_filter_label }}{% endif %}
       &nbsp;|&nbsp; Columns: {% if export_columns == 'customer_detail' %}Customer Share — Open Items Detail{% elif export_columns == 'customer_summary' %}Customer Share — Summary by Customer{% else %}Full Report{% endif %}
     </p>
     {% if export_columns == 'full' %}
