@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Statement - {% if company %}{{ company.company_title }}{% endif %}</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 1.2cm 1cm;
+    }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 11px;
+      color: #111;
+    }
+    .company-header {
+      text-align: center;
+      margin-bottom: 12px;
+    }
+    .company-header .company-name {
+      font-size: 18px;
+      font-weight: bold;
+      margin-bottom: 2px;
+    }
+    .company-header .sub-title {
+      font-size: 13px;
+      font-weight: bold;
+      margin-bottom: 3px;
+    }
+    .company-header .line {
+      font-size: 11px;
+      line-height: 1.35;
+    }
+    .info-row {
+      display: table;
+      width: 100%;
+      margin: 10px 0 8px 0;
+      font-size: 10.5px;
+    }
+    .info-left, .info-right {
+      display: table-cell;
+      vertical-align: top;
+    }
+    .info-right {
+      text-align: right;
+      white-space: nowrap;
+    }
+    .info-left .label {
+      font-weight: bold;
+    }
+    table.stmt {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 4px;
+    }
+    table.stmt th {
+      border-top: 2px solid #000;
+      border-bottom: 1px solid #000;
+      padding: 5px 4px;
+      text-align: left;
+      font-size: 10.5px;
+      font-weight: bold;
+      white-space: nowrap;
+    }
+    table.stmt td {
+      padding: 4px 4px;
+      border-bottom: 1px solid #eee;
+      font-size: 10.5px;
+      vertical-align: top;
+    }
+    table.stmt .text-end {
+      text-align: right;
+      white-space: nowrap;
+    }
+    table.stmt tfoot td {
+      border-top: 1px solid #000;
+      font-weight: bold;
+      padding-top: 5px;
+    }
+    table.stmt tfoot tr.closing-row td {
+      border-bottom: 3px double #000;
+      border-top: none;
+      padding-top: 2px;
+    }
+    .muted {
+      color: #666;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="company-header">
+    <div class="company-name">{{ company.company_title|default:"Statement of Account" }}</div>
+    <div class="sub-title">Ledger Account</div>
+    {% if company.company_address %}<div class="line">{{ company.company_address|linebreaksbr }}</div>{% endif %}
+    {% if company.company_phone %}<div class="line">{{ company.company_phone }}</div>{% endif %}
+    {% if company.company_email %}<div class="line">{{ company.company_email }}</div>{% endif %}
+    {% if company.company_gst %}<div class="line">GSTIN: {{ company.company_gst }}</div>{% endif %}
+  </div>
+
+  <div class="info-row">
+    <div class="info-left">
+      <div><span class="label">Customer:</span> {{ statement.customer.code }}-{{ statement.customer.name }}</div>
+      {% if statement.customer.address_bill_to %}<div><span class="label">Address:</span> {{ statement.customer.address_bill_to|linebreaksbr }}</div>{% endif %}
+      {% if statement.customer.gst %}<div><span class="label">GSTIN:</span> {{ statement.customer.gst }}</div>{% endif %}
+      {% if statement.customer.phone %}<div><span class="label">Phone:</span> {{ statement.customer.phone }}</div>{% endif %}
+    </div>
+    <div class="info-right">
+      <div><span class="label">Period:</span> {{ statement.start_date|date:"j-M-y" }}{% if statement.end_date %} to {{ statement.end_date|date:"j-M-y" }}{% else %} onwards{% endif %}</div>
+      <div><span class="label">Report Date:</span> {{ generated_on|date:"j-M-y" }}</div>
+    </div>
+  </div>
+
+  <table class="stmt">
+    <thead>
+      <tr>
+        <th style="width:9%;">Date</th>
+        <th style="width:31%;">Particulars</th>
+        <th style="width:13%;">Vch Type</th>
+        <th style="width:15%;">Vch No.</th>
+        <th class="text-end" style="width:10.5%;">Debit</th>
+        <th class="text-end" style="width:10.5%;">Credit</th>
+        <th class="text-end" style="width:11%;">Balance</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>{{ statement.start_date|date:"j-M-y" }}</td>
+        <td>{% if statement.opening_type == 'Dr' %}To{% else %}By{% endif %} Opening Balance</td>
+        <td></td>
+        <td></td>
+        <td class="text-end">{{ statement.opening_debit_display }}</td>
+        <td class="text-end">{{ statement.opening_credit_display }}</td>
+        <td class="text-end">{{ statement.opening_balance_display }} {{ statement.opening_type }}</td>
+      </tr>
+      {% for row in statement.rows %}
+      <tr>
+        <td>{{ row.date|date:"j-M-y" }}</td>
+        <td>{{ row.to_by }} {{ row.particulars }}</td>
+        <td>{{ row.vtype }}</td>
+        <td>{{ row.vno }}</td>
+        <td class="text-end">{{ row.debit_display }}</td>
+        <td class="text-end">{{ row.credit_display }}</td>
+        <td class="text-end">{{ row.balance_display }} {{ row.balance_type }}</td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="7" class="muted">No transactions in the selected period.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td colspan="4" class="text-end">Total</td>
+        <td class="text-end">{{ statement.total_debit_display }}</td>
+        <td class="text-end">{{ statement.total_credit_display }}</td>
+        <td></td>
+      </tr>
+      <tr class="closing-row">
+        <td colspan="4" class="text-end">{% if statement.closing_type == 'Dr' %}To{% else %}By{% endif %} Closing Balance</td>
+        <td></td>
+        <td></td>
+        <td class="text-end">{{ statement.closing_balance_display }} {{ statement.closing_type }}</td>
+      </tr>
+    </tfoot>
+  </table>
+</body>
+</html>

@@ -1,0 +1,209 @@
+{% extends "partials/base.html" %}
+
+{% block title %}Statement Preparation{% endblock %}
+
+{% block main %}
+<main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+  <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom no-print">
+    <h1 class="h2">Statement Preparation</h1>
+    <h5 class="text-muted mb-0">Report Date: {{ today|date:"Y-m-d" }}</h5>
+  </div>
+
+  <!-- Filters -->
+  <div class="card shadow-sm mb-3 no-print">
+    <div class="card-body py-3">
+      <form method="GET" action="{% url 'customer_statement' %}" class="row g-2 align-items-end">
+        <div class="col-md-4">
+          <label class="form-label mb-1">Customer</label>
+          <select name="customer" class="form-select" required>
+            <option value="">-- Select Customer --</option>
+            {% for p in parties %}
+              <option value="{{ p.code }}" {% if selected_code == p.code %}selected{% endif %}>{{ p.code }}-{{ p.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label mb-1">From Date</label>
+          <input type="date" name="start_date" class="form-control" value="{% if start_date %}{{ start_date|date:'Y-m-d' }}{% endif %}">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label mb-1">To Date <span class="text-muted" style="font-size:0.72rem;">(optional)</span></label>
+          <input type="date" name="end_date" class="form-control" value="{% if end_date %}{{ end_date|date:'Y-m-d' }}{% endif %}">
+        </div>
+        <div class="col-md-4">
+          <button type="submit" class="btn btn-primary">
+            <i class="bi bi-file-earmark-text"></i> Prepare Statement
+          </button>
+          <a href="{% url 'customer_statement' %}" class="btn btn-outline-secondary">Clear</a>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {% if date_error %}
+  <div class="alert alert-danger py-2 no-print">{{ date_error }}</div>
+  {% endif %}
+
+  {% if not selected_party and not date_error %}
+  <div class="alert alert-info py-2 no-print">
+    Select a customer and date range to prepare the customer ledger statement.
+  </div>
+  {% endif %}
+
+  {% if statement %}
+  <div class="card shadow-sm">
+    <div class="card-body">
+      <!-- Action buttons -->
+      <div class="d-flex justify-content-end gap-2 mb-3 no-print">
+        <button type="button" class="btn btn-outline-primary btn-sm" onclick="window.print()">
+          <i class="bi bi-printer"></i> Print
+        </button>
+        <a href="?customer={{ selected_code|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}{% if end_date %}&end_date={{ end_date|date:'Y-m-d' }}{% endif %}&export=csv"
+           class="btn btn-outline-success btn-sm">
+          <i class="bi bi-file-earmark-csv"></i> Download CSV
+        </a>
+        <a href="?customer={{ selected_code|urlencode }}&start_date={{ start_date|date:'Y-m-d' }}{% if end_date %}&end_date={{ end_date|date:'Y-m-d' }}{% endif %}&export=pdf"
+           class="btn btn-outline-danger btn-sm">
+          <i class="bi bi-file-earmark-pdf"></i> Download PDF
+        </a>
+      </div>
+
+      <!-- Statement Preview -->
+      <div class="statement-wrapper">
+        <div class="text-center mb-2">
+          <h4 class="mb-1">{{ company.company_title|default:"Statement of Account" }}</h4>
+          <div class="fw-semibold">Ledger Account</div>
+          {% if company.company_address %}
+          <div style="font-size:0.82rem;">{{ company.company_address|linebreaksbr }}</div>
+          {% endif %}
+          {% if company.company_phone or company.company_email %}
+          <div style="font-size:0.82rem;">
+            {% if company.company_phone %}{{ company.company_phone }}{% endif %}
+            {% if company.company_phone and company.company_email %} | {% endif %}
+            {% if company.company_email %}{{ company.company_email }}{% endif %}
+          </div>
+          {% endif %}
+          {% if company.company_gst %}
+          <div style="font-size:0.78rem;">GSTIN: {{ company.company_gst }}</div>
+          {% endif %}
+        </div>
+
+        <div class="row mb-2" style="font-size:0.85rem;">
+          <div class="col-md-7">
+            <div><strong>Customer:</strong> {{ selected_party.code }}-{{ selected_party.name }}</div>
+            {% if selected_party.address_bill_to %}
+            <div><strong>Address:</strong> {{ selected_party.address_bill_to|linebreaksbr }}</div>
+            {% endif %}
+            {% if selected_party.gst %}<div><strong>GSTIN:</strong> {{ selected_party.gst }}</div>{% endif %}
+            {% if selected_party.phone %}<div><strong>Phone:</strong> {{ selected_party.phone }}</div>{% endif %}
+          </div>
+          <div class="col-md-5 text-md-end">
+            <div>
+              <strong>Period:</strong>
+              {{ statement.start_date|date:"j-M-y" }}{% if statement.end_date %} to {{ statement.end_date|date:"j-M-y" }}{% else %} onwards{% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="table table-sm mb-0 stmt-table">
+            <thead>
+              <tr>
+                <th style="width:9%;">Date</th>
+                <th style="width:30%;">Particulars</th>
+                <th style="width:13%;">Vch Type</th>
+                <th style="width:15%;">Vch No.</th>
+                <th class="text-end" style="width:11%;">Debit</th>
+                <th class="text-end" style="width:11%;">Credit</th>
+                <th class="text-end" style="width:11%;">Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>{{ statement.start_date|date:"j-M-y" }}</td>
+                <td>{% if statement.opening_type == 'Dr' %}To{% else %}By{% endif %} Opening Balance</td>
+                <td></td>
+                <td></td>
+                <td class="text-end">{{ statement.opening_debit_display }}</td>
+                <td class="text-end">{{ statement.opening_credit_display }}</td>
+                <td class="text-end">{{ statement.opening_balance_display }} {{ statement.opening_type }}</td>
+              </tr>
+              {% for row in statement.rows %}
+              <tr>
+                <td>{{ row.date|date:"j-M-y" }}</td>
+                <td>{{ row.to_by }} {{ row.particulars }}</td>
+                <td>{{ row.vtype }}</td>
+                <td>{{ row.vno }}</td>
+                <td class="text-end">{{ row.debit_display }}</td>
+                <td class="text-end">{{ row.credit_display }}</td>
+                <td class="text-end">{{ row.balance_display }} {{ row.balance_type }}</td>
+              </tr>
+              {% empty %}
+              <tr>
+                <td colspan="7" class="text-center text-muted">No transactions in the selected period.</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="4" class="text-end fw-bold">Total</td>
+                <td class="text-end fw-bold">{{ statement.total_debit_display }}</td>
+                <td class="text-end fw-bold">{{ statement.total_credit_display }}</td>
+                <td></td>
+              </tr>
+              <tr>
+                <td colspan="4" class="text-end fw-bold">{% if statement.closing_type == 'Dr' %}To{% else %}By{% endif %} Closing Balance</td>
+                <td></td>
+                <td></td>
+                <td class="text-end fw-bold">{{ statement.closing_balance_display }} {{ statement.closing_type }}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</main>
+
+<style>
+  .stmt-table th {
+    border-top: 2px solid #000;
+    border-bottom: 2px solid #000 !important;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .stmt-table td, .stmt-table th {
+    padding: 0.35rem 0.45rem;
+    vertical-align: middle;
+  }
+  .stmt-table td {
+    border-color: #f1f1f1;
+  }
+  .stmt-table tfoot td {
+    border-top: 1px solid #000;
+  }
+  @media print {
+    .no-print, .sidebar, .navbar, nav {
+      display: none !important;
+    }
+    main {
+      margin: 0 !important;
+      padding: 0 !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      flex: 0 0 100% !important;
+    }
+    .card {
+      box-shadow: none !important;
+      border: none !important;
+    }
+    .card-body {
+      padding: 0 !important;
+    }
+    .table-responsive {
+      overflow: visible !important;
+    }
+  }
+</style>
+{% endblock %}

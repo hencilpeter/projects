@@ -7538,6 +7538,303 @@ def invoice_aging_report(request):
         'export_columns': export_columns,
     })
 
+def _format_inr(value):
+    """Format a number with Indian digit grouping, e.g. 156768 -> 1,56,768.00"""
+    from decimal import Decimal
+    try:
+        val = Decimal(str(value or 0))
+    except Exception:
+        val = Decimal('0')
+    negative = val < 0
+    val = abs(val).quantize(Decimal('0.01'))
+    sval = f"{val:.2f}"
+    int_part, dec_part = sval.split('.')
+    if len(int_part) > 3:
+        last3 = int_part[-3:]
+        rest = int_part[:-3]
+        groups = []
+        while len(rest) > 2:
+            groups.insert(0, rest[-2:])
+            rest = rest[:-2]
+        if rest:
+            groups.insert(0, rest)
+        int_part = ','.join(groups + [last3])
+    return ('-' if negative else '') + int_part + '.' + dec_part
+
+
+def customer_statement_view(request):
+    """Statement Preparation — customer ledger account for a date range."""
+    from .models import (
+        Parties, Invoice, PaymentReceipt, OpeningBalance, Expense,
+        SettlementInvoice, CompanySettings,
+    )
+    from datetime import date, datetime, timedelta
+    from decimal import Decimal
+    import csv
+    from django.http import HttpResponse
+    from django.utils.dateparse import parse_date
+
+    today = date.today()
+    customer_code = (request.GET.get('customer') or '').strip()
+    start_raw = (request.GET.get('start_date') or '').strip()
+    end_raw = (request.GET.get('end_date') or '').strip()
+    export_format = request.GET.get('export') or ''
+
+    default_start = today.replace(day=1)
+    start_date = parse_date(start_raw) if start_raw else None
+    end_date = parse_date(end_raw) if end_raw else None
+    date_error = ''
+    if start_raw and not start_date:
+        date_error = 'Invalid start date.'
+    if end_raw and not end_date:
+        date_error = 'Invalid end date.'
+    if not start_date and not date_error:
+        start_date = default_start
+    if start_date and end_date and end_date < start_date:
+        date_error = 'End date cannot be before Start date.'
+
+    parties = Parties.objects.all().order_by('name')
+    selected_party = Parties.objects.filter(code=customer_code).first() if customer_code else None
+    company = CompanySettings.objects.first()
+
+    statement = None
+    if selected_party and not date_error:
+        q2 = Decimal('0.01')
+        transactions = []
+        code = selected_party.code
+
+        # 1) Opening Balance records
+        for ob in OpeningBalance.objects.filter(customer__code=code).exclude(status='Cancelled'):
+            if not ob.opening_date:
+                continue
+            amt = Decimal(ob.amount or 0)
+            comment = ob.display_comment or ''
+            desc = 'Opening Balance' + (f' ({comment})' if comment else '')
+            is_debit = (ob.balance_type or 'Debit') != 'Credit'
+            transactions.append({
+                'date': ob.opening_date,
+                'particulars': desc,
+                'vtype': 'Opening Balance',
+                'vno': ob.ob_number or f'OBAL-{ob.opening_balance_id}',
+                'debit': amt if is_debit else Decimal('0'),
+                'credit': Decimal('0') if is_debit else amt,
+                'rank': 0,
+            })
+
+        # 2) Sales Invoices (Debit)
+        for inv in Invoice.objects.filter(customer_code=code).exclude(payment_status='Cancelled'):
+            if not inv.invoice_date:
+                continue
+            amt = Decimal(inv.gross_total or 0)
+            remark = (inv.remark or '').strip()
+            desc = 'Sales GST' + (f' - {remark}' if remark else '')
+            transactions.append({
+                'date': inv.invoice_date,
+                'particulars': desc,
+                'vtype': 'Sales GST',
+                'vno': inv.invoice_number or '',
+                'debit': amt,
+                'credit': Decimal('0'),
+                'rank': 1,
+            })
+
+        # 3) Customer Expenses (Debit)
+        for exp in Expense.objects.filter(bill_to='Customer'):
+            vendor = exp.vendor or ''
+            if not vendor or vendor == 'Not Applicable':
+                continue
+            if vendor.split('-')[0].strip() != code:
+                continue
+            if not exp.expense_date:
+                continue
+            amt = Decimal(exp.expense_amount or 0)
+            comment = exp.display_comment or ''
+            desc = exp.expense_category or 'Expense'
+            if comment:
+                desc += f' - {comment}'
+            transactions.append({
+                'date': exp.expense_date,
+                'particulars': desc,
+                'vtype': 'Expense',
+                'vno': f'EXP-{exp.expense_id}',
+                'debit': amt,
+                'credit': Decimal('0'),
+                'rank': 2,
+            })
+
+        # 4) Settlement Invoices (Debit)
+        for si in SettlementInvoice.objects.filter(customer__code=code).exclude(status='Cancelled'):
+            if not si.settlement_date:
+                continue
+            amt = Decimal(si.amount or 0)
+            comment = si.display_comment or ''
+            desc = 'Settlement Invoice' + (f' - {comment}' if comment else '')
+            transactions.append({
+                'date': si.settlement_date,
+                'particulars': desc,
+                'vtype': 'Settlement',
+                'vno': si.settlement_invoice_number or '',
+                'debit': amt,
+                'credit': Decimal('0'),
+                'rank': 3,
+            })
+
+        # 5) Payment Receipts — Payment / Adjustment(Cr) = Credit, Adjustment(Dr) = Debit
+        for receipt in PaymentReceipt.objects.filter(customer__code=code):
+            if not receipt.payment_date:
+                continue
+            amt = Decimal(receipt.total_received or 0)
+            ttype = receipt.transaction_type or 'Payment'
+            comment = receipt.display_comment or ''
+            if ttype == 'Adjustment(Cr)':
+                desc = 'Payment Adjustment (Cr)'
+                is_debit = False
+                vtype = 'Adjustment (Cr)'
+                rank = 5
+            elif ttype == 'Adjustment(Dr)':
+                desc = 'Payment Adjustment (Dr)'
+                is_debit = True
+                vtype = 'Adjustment (Dr)'
+                rank = 5
+            else:
+                desc = 'Payment Received'
+                is_debit = False
+                vtype = 'Receipt'
+                rank = 4
+            if receipt.payment_mode:
+                desc += f' - {receipt.payment_mode}'
+            if comment:
+                desc += f' - {comment}'
+            transactions.append({
+                'date': receipt.payment_date,
+                'particulars': desc,
+                'vtype': vtype,
+                'vno': receipt.receipt_no or '',
+                'debit': amt if is_debit else Decimal('0'),
+                'credit': Decimal('0') if is_debit else amt,
+                'rank': rank,
+            })
+
+        transactions.sort(key=lambda t: (t['date'], t['rank']))
+
+        # Opening balance = net of all transactions before start date
+        opening_balance = Decimal('0.00')
+        for t in transactions:
+            if t['date'] < start_date:
+                opening_balance += (t['debit'] or Decimal('0')) - (t['credit'] or Decimal('0'))
+        opening_balance = opening_balance.quantize(q2)
+
+        # Period transactions
+        period_txns = [
+            t for t in transactions
+            if t['date'] >= start_date and (end_date is None or t['date'] <= end_date)
+        ]
+
+        running = opening_balance
+        rows = []
+        total_debit = Decimal('0.00')
+        total_credit = Decimal('0.00')
+        for t in period_txns:
+            debit = (t['debit'] or Decimal('0')).quantize(q2)
+            credit = (t['credit'] or Decimal('0')).quantize(q2)
+            running += debit - credit
+            total_debit += debit
+            total_credit += credit
+            bal_type = 'Dr' if running > 0 else ('Cr' if running < 0 else '')
+            rows.append({
+                'date': t['date'],
+                'particulars': t['particulars'],
+                'to_by': 'To' if debit > 0 else 'By',
+                'vtype': t['vtype'],
+                'vno': t['vno'],
+                'debit': debit,
+                'credit': credit,
+                'debit_display': _format_inr(debit) if debit else '',
+                'credit_display': _format_inr(credit) if credit else '',
+                'balance': abs(running),
+                'balance_display': _format_inr(abs(running)),
+                'balance_type': bal_type,
+            })
+
+        closing_balance = running.quantize(q2)
+        closing_type = 'Dr' if closing_balance > 0 else ('Cr' if closing_balance < 0 else '')
+        opening_type = 'Dr' if opening_balance > 0 else ('Cr' if opening_balance < 0 else '')
+        opening_debit = opening_balance if opening_balance > 0 else Decimal('0')
+        opening_credit = -opening_balance if opening_balance < 0 else Decimal('0')
+
+        statement = {
+            'customer': selected_party,
+            'start_date': start_date,
+            'end_date': end_date,
+            'opening_balance': opening_balance,
+            'opening_debit_display': _format_inr(opening_debit) if opening_debit else '',
+            'opening_credit_display': _format_inr(opening_credit) if opening_credit else '',
+            'opening_balance_display': _format_inr(abs(opening_balance)),
+            'opening_type': opening_type,
+            'rows': rows,
+            'total_debit': total_debit,
+            'total_credit': total_credit,
+            'total_debit_display': _format_inr(total_debit),
+            'total_credit_display': _format_inr(total_credit),
+            'closing_balance': closing_balance,
+            'closing_balance_display': _format_inr(abs(closing_balance)),
+            'closing_type': closing_type,
+        }
+
+        # CSV download
+        if export_format == 'csv':
+            response = HttpResponse(content_type='text/csv')
+            safe_code = (code or 'customer').replace(' ', '_')
+            response['Content-Disposition'] = f'attachment; filename="statement_{safe_code}_{start_date}_{end_date or "open"}.csv"'
+            writer = csv.writer(response)
+            writer.writerow(['Customer', selected_party.name])
+            writer.writerow(['Period', f"{start_date.strftime('%d-%b-%Y')} to {end_date.strftime('%d-%b-%Y') if end_date else 'Open-ended'}"])
+            writer.writerow([])
+            writer.writerow(['Date', 'Particulars', 'Vch Type', 'Vch No.', 'Debit', 'Credit', 'Balance', 'Dr/Cr'])
+            writer.writerow([
+                start_date.strftime('%d-%b-%Y'), 'Opening Balance', '', '',
+                opening_debit if opening_debit else '', opening_credit if opening_credit else '',
+                abs(opening_balance), opening_type,
+            ])
+            for r in rows:
+                writer.writerow([
+                    r['date'].strftime('%d-%b-%Y'), f"{r['to_by']} {r['particulars']}", r['vtype'], r['vno'],
+                    r['debit'] if r['debit'] else '', r['credit'] if r['credit'] else '',
+                    r['balance'], r['balance_type'],
+                ])
+            writer.writerow([])
+            writer.writerow(['', '', '', 'Total', total_debit, total_credit, '', ''])
+            writer.writerow(['', '', '', 'Closing Balance', '', '', abs(closing_balance), closing_type])
+            return response
+
+        # PDF download
+        if export_format == 'pdf':
+            from django.template.loader import render_to_string
+            from weasyprint import HTML
+            html_string = render_to_string('marania_invoice_app/customer_statement_pdf.html', {
+                'company': company,
+                'statement': statement,
+                'generated_on': today,
+            })
+            pdf_file = HTML(string=html_string).write_pdf()
+            response = HttpResponse(pdf_file, content_type='application/pdf')
+            safe_code = (code or 'customer').replace(' ', '_')
+            response['Content-Disposition'] = f'attachment; filename="statement_{safe_code}_{start_date}_{end_date or "open"}.pdf"'
+            return response
+
+    return render(request, 'marania_invoice_app/customer_statement.html', {
+        'parties': parties,
+        'selected_code': customer_code,
+        'selected_party': selected_party,
+        'start_date': start_date,
+        'end_date': end_date,
+        'date_error': date_error,
+        'company': company,
+        'statement': statement,
+        'today': today,
+    })
+
+
 def trend_analytics(request):
     from datetime import date, datetime, timedelta
     from decimal import Decimal
