@@ -7579,6 +7579,7 @@ def customer_statement_view(request):
     start_raw = (request.GET.get('start_date') or '').strip()
     end_raw = (request.GET.get('end_date') or '').strip()
     export_format = request.GET.get('export') or ''
+    show_remarks = request.GET.get('show_remarks') == '1'
 
     default_start = today.replace(day=1)
     start_date = parse_date(start_raw) if start_raw else None
@@ -7627,7 +7628,7 @@ def customer_statement_view(request):
                 continue
             amt = Decimal(inv.gross_total or 0)
             remark = (inv.remark or '').strip()
-            desc = 'Sales GST' + (f' - {remark}' if remark else '')
+            desc = 'Sales GST' + (f' - {remark}' if (show_remarks and remark) else '')
             transactions.append({
                 'date': inv.invoice_date,
                 'particulars': desc,
@@ -7832,6 +7833,7 @@ def customer_statement_view(request):
         'company': company,
         'statement': statement,
         'today': today,
+        'show_remarks': show_remarks,
     })
 
 
