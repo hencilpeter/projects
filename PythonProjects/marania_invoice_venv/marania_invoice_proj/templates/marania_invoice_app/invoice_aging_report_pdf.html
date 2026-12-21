@@ -6,7 +6,7 @@
   <style>
     body {
       font-family: Arial, sans-serif;
-      font-size: 12px;
+      font-size: 11px;
     }
     .header {
       text-align: center;
@@ -20,14 +20,21 @@
       color: #666;
       margin: 0;
     }
+    .summary {
+      margin-top: 10px;
+      font-size: 11px;
+    }
+    .summary span {
+      margin-right: 16px;
+    }
     table {
       width: 100%;
       border-collapse: collapse;
-      margin-top: 20px;
+      margin-top: 15px;
     }
     th, td {
       border: 1px solid #ddd;
-      padding: 8px;
+      padding: 6px;
       text-align: left;
     }
     th {
@@ -41,33 +48,34 @@
       background-color: #e9ecef;
       font-weight: bold;
     }
+    .covered-row {
+      background-color: #e9f7ef;
+    }
+    .partial-row {
+      background-color: #fff8e1;
+    }
+    .strike {
+      text-decoration: line-through;
+      color: #6c757d;
+    }
     .badge-success {
       background-color: #28a745;
       color: white;
       padding: 2px 6px;
       border-radius: 3px;
-      font-size: 10px;
+      font-size: 9px;
     }
     .badge-warning {
       background-color: #ffc107;
       color: black;
       padding: 2px 6px;
       border-radius: 3px;
-      font-size: 10px;
+      font-size: 9px;
     }
-    .badge-danger {
-      background-color: #dc3545;
-      color: white;
-      padding: 2px 6px;
-      border-radius: 3px;
-      font-size: 10px;
-    }
-    .badge-info {
-      background-color: #17a2b8;
-      color: white;
-      padding: 2px 6px;
-      border-radius: 3px;
-      font-size: 10px;
+    .note {
+      margin-top: 12px;
+      font-size: 9px;
+      color: #666;
     }
     @page {
       size: landscape;
@@ -80,58 +88,102 @@
     <h1>Invoice Aging Report</h1>
     <p>Report Date: {{ today|date:"Y-m-d" }}</p>
     <p>Group By: {% if group_by == 'customer' %}Customer{% elif group_by == 'age' %}Age Bucket{% else %}No Grouping{% endif %}</p>
+    <div class="summary">
+      <span>Total Outstanding (Invoices): <strong style="color:#fd7e14;">{{ total_outstanding|floatformat:2 }}</strong></span>
+      <span>Unallocated Credit: <strong style="color:#198754;">{{ total_unallocated_credit|floatformat:2 }}</strong></span>
+      <span>Net After Credit (Projected): <strong style="color:#dc3545;">{{ net_outstanding|floatformat:2 }}</strong></span>
+    </div>
   </div>
 
   <table>
     <thead>
       <tr>
-        <th>Invoice Number</th>
-        <th>Invoice Date</th>
+        <th>Reference #</th>
+        <th>Date</th>
         <th>Customer</th>
+        <th>Type</th>
         <th class="text-end">Gross Total</th>
         <th class="text-end">Total Allocated</th>
         <th class="text-end">Outstanding</th>
+        <th class="text-end">Unallocated Credit</th>
+        <th class="text-end">Projected Remaining</th>
         <th class="text-end">Age Days</th>
         <th>Age Bucket</th>
         <th>Status</th>
+        <th>Projected Coverage</th>
       </tr>
     </thead>
     <tbody>
       {% if grouped_data %}
         {% for group_name, items in grouped_data.items %}
           <tr class="group-header">
-            <td colspan="9">{{ group_name }} ({{ items|length }} invoices)</td>
+            <td colspan="13">
+              {{ group_name }} ({{ items|length }} items)
+              {% if group_by == 'customer' %}
+                {% for k, v in customer_group_summary.items %}
+                  {% if k == group_name %}
+                    &nbsp;| Outstanding: <span style="color:#fd7e14;">{{ v.outstanding|floatformat:2 }}</span>
+                    &nbsp;| Unallocated Credit: <span style="color:#198754;">{{ v.credit|floatformat:2 }}</span>
+                    &nbsp;| Net After Credit: <span style="color:#dc3545;">{{ v.net|floatformat:2 }}</span>
+                    {% if v.excess > 0 %}&nbsp;| Excess Credit: {{ v.excess|floatformat:2 }}{% endif %}
+                  {% endif %}
+                {% endfor %}
+              {% endif %}
+            </td>
           </tr>
           {% for item in items %}
-          <tr>
+          <tr class="{% if item.coverage == 'full' %}covered-row{% elif item.coverage == 'partial' %}partial-row{% endif %}">
             <td>{{ item.invoice_number }}</td>
             <td>{{ item.invoice_date|date:"Y-m-d" }}</td>
             <td>{{ item.customer_code }}-{{ item.customer_name }}</td>
-            <td class="text-end">{{ item.gross_total }}</td>
-            <td class="text-end">{{ item.total_allocated }}</td>
-            <td class="text-end"><strong>{{ item.outstanding }}</strong></td>
+            <td>{{ item.item_type }}</td>
+            <td class="text-end">{{ item.gross_total|floatformat:2 }}</td>
+            <td class="text-end">{{ item.total_allocated|floatformat:2 }}</td>
+            <td class="text-end"><strong class="{% if item.coverage == 'full' %}strike{% endif %}" style="color:#fd7e14;">{{ item.outstanding|floatformat:2 }}</strong></td>
+            <td class="text-end" style="color:#198754;font-weight:bold;">{{ item.customer_credit|floatformat:2 }}</td>
+            <td class="text-end">{% if show_credit %}{{ item.projected_remaining|floatformat:2 }}{% else %}&mdash;{% endif %}</td>
             <td class="text-end">{{ item.age_days }}</td>
             <td>{{ item.age_bucket }}</td>
-            <td>{{ item.payment_status }}</td>
+            <td>{% if item.item_type == 'Invoice' %}{{ item.payment_status }}{% else %}&mdash;{% endif %}</td>
+            <td>
+              {% if not show_credit %}&mdash;
+              {% elif item.coverage == 'full' %}Covered (projected)
+              {% elif item.coverage == 'partial' %}Partial ({{ item.projected_covered|floatformat:2 }})
+              {% else %}&mdash;{% endif %}
+            </td>
           </tr>
           {% endfor %}
         {% endfor %}
       {% else %}
         {% for item in aging_data %}
-        <tr>
+        <tr class="{% if item.coverage == 'full' %}covered-row{% elif item.coverage == 'partial' %}partial-row{% endif %}">
           <td>{{ item.invoice_number }}</td>
           <td>{{ item.invoice_date|date:"Y-m-d" }}</td>
           <td>{{ item.customer_code }}-{{ item.customer_name }}</td>
-          <td class="text-end">{{ item.gross_total }}</td>
-          <td class="text-end">{{ item.total_allocated }}</td>
-          <td class="text-end"><strong>{{ item.outstanding }}</strong></td>
+          <td>{{ item.item_type }}</td>
+          <td class="text-end">{{ item.gross_total|floatformat:2 }}</td>
+          <td class="text-end">{{ item.total_allocated|floatformat:2 }}</td>
+          <td class="text-end"><strong class="{% if item.coverage == 'full' %}strike{% endif %}" style="color:#fd7e14;">{{ item.outstanding|floatformat:2 }}</strong></td>
+          <td class="text-end" style="color:#198754;font-weight:bold;">{{ item.customer_credit|floatformat:2 }}</td>
+          <td class="text-end">{% if show_credit %}{{ item.projected_remaining|floatformat:2 }}{% else %}&mdash;{% endif %}</td>
           <td class="text-end">{{ item.age_days }}</td>
           <td>{{ item.age_bucket }}</td>
-          <td>{{ item.payment_status }}</td>
+          <td>{% if item.item_type == 'Invoice' %}{{ item.payment_status }}{% else %}&mdash;{% endif %}</td>
+          <td>
+            {% if not show_credit %}&mdash;
+            {% elif item.coverage == 'full' %}Covered (projected)
+            {% elif item.coverage == 'partial' %}Partial ({{ item.projected_covered|floatformat:2 }})
+            {% else %}&mdash;{% endif %}
+          </td>
         </tr>
         {% endfor %}
       {% endif %}
     </tbody>
   </table>
+
+  <p class="note">
+    Outstanding is the actual unpaid balance of each open item (Invoices, Opening Balances, Customer Expenses, Settlement Invoices, Adjustment(Dr) receipts). Unallocated credit is payment/receipt balance received but not yet allocated to any invoice.
+    Projected Coverage applies unallocated credit to the customer's oldest invoices first (FIFO) for clarity only; it does not change actual allocations until the payment is allocated.
+  </p>
 </body>
 </html>

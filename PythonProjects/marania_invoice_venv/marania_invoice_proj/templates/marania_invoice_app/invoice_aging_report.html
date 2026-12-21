@@ -11,13 +11,20 @@
   <div class="card shadow-sm">
     <div class="card-body">
       <!-- Filters and Export Options -->
-      <div class="row mb-3">
+      <div class="row mb-3 align-items-end">
         <div class="col-md-3">
           <label class="form-label">Group By</label>
           <select class="form-select" id="group_by" onchange="changeGroupBy()">
             <option value="customer" {% if group_by == 'customer' %}selected{% endif %}>Customer</option>
             <option value="age" {% if group_by == 'age' %}selected{% endif %}>Age Bucket</option>
             <option value="none" {% if group_by == 'none' %}selected{% endif %}>No Grouping</option>
+          </select>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">Unallocated Credit Impact</label>
+          <select class="form-select" id="show_credit" onchange="changeGroupBy()">
+            <option value="1" {% if show_credit %}selected{% endif %}>Show projected coverage (FIFO)</option>
+            <option value="0" {% if not show_credit %}selected{% endif %}>Hide (actual aging only)</option>
           </select>
         </div>
         <div class="col-md-3">
@@ -31,8 +38,8 @@
             </button>
           </div>
         </div>
-        <div class="col-md-6 text-end">
-          <h5 class="text-muted">Report Date: {{ today|date:"Y-m-d" }}</h5>
+        <div class="col-md-3 text-end">
+          <h5 class="text-muted mb-0">Report Date: {{ today|date:"Y-m-d" }}</h5>
         </div>
       </div>
 
@@ -40,68 +47,123 @@
       <div class="row mb-3">
         <div class="col-md-3">
           <div class="card bg-light">
-            <div class="card-body text-center">
-              <h6 class="card-title">Total Invoices</h6>
-              <h3 class="card-text">{{ total_invoices }}</h3>
+            <div class="card-body text-center py-2">
+              <h6 class="card-title mb-1">Total Open Items</h6>
+              <h3 class="card-text mb-0">{{ total_invoices }}</h3>
             </div>
           </div>
         </div>
         <div class="col-md-3">
           <div class="card bg-light">
-            <div class="card-body text-center">
-              <h6 class="card-title">Total Outstanding</h6>
-              <h3 class="card-text">{{ total_outstanding }}</h3>
+            <div class="card-body text-center py-2">
+              <h6 class="card-title mb-1">Total Outstanding</h6>
+              <h3 class="card-text mb-0" style="color:#fd7e14;">{{ total_outstanding|floatformat:2 }}</h3>
             </div>
           </div>
         </div>
         <div class="col-md-3">
+          <div class="card bg-info bg-opacity-10">
+            <div class="card-body text-center py-2">
+              <h6 class="card-title mb-1">Unallocated Credit</h6>
+              <h3 class="card-text mb-0" style="color:#198754;">{{ total_unallocated_credit|floatformat:2 }}</h3>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-3">
+          <div class="card bg-success bg-opacity-10">
+            <div class="card-body text-center py-2">
+              <h6 class="card-title mb-1">Net After Credit (Projected)</h6>
+              <h3 class="card-text mb-0" style="color:#dc3545;">{{ net_outstanding|floatformat:2 }}</h3>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="row mb-3">
+        <div class="col-md-3">
           <div class="card bg-warning">
-            <div class="card-body text-center">
-              <h6 class="card-title">0-30 Days</h6>
-              <h3 class="card-text">{{ age_bucket_totals.0_30_Days }}</h3>
+            <div class="card-body text-center py-2">
+              <h6 class="card-title mb-1">0-30 Days</h6>
+              <h3 class="card-text mb-0">{{ age_bucket_totals.0_30_Days|floatformat:2 }}</h3>
             </div>
           </div>
         </div>
         <div class="col-md-3">
           <div class="card bg-danger">
-            <div class="card-body text-center">
-              <h6 class="card-title">120+ Days</h6>
-              <h3 class="card-text">{{ age_bucket_totals.120_plus_Days }}</h3>
+            <div class="card-body text-center py-2">
+              <h6 class="card-title mb-1">120+ Days</h6>
+              <h3 class="card-text mb-0">{{ age_bucket_totals.120_plus_Days|floatformat:2 }}</h3>
             </div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="alert alert-secondary mb-0 py-2" style="font-size:0.8rem;">
+            <strong>Note:</strong> Outstanding is the actual unpaid balance of each open item (Invoices, Opening Balances, Customer Expenses, Settlement Invoices, Adjustment(Dr) receipts). Unallocated credit = payment/receipt balance received but not yet allocated to any invoice.
+            "Projected Coverage" applies unallocated credit to the customer's oldest invoices first (FIFO) for clarity only &mdash; it does <u>not</u> change actual allocations until you allocate the payment.
+            {% if excess_credit > 0 %}<br><strong>Excess unallocated credit (beyond pending invoices): {{ excess_credit|floatformat:2 }}</strong>{% endif %}
           </div>
         </div>
       </div>
 
       <!-- Report Table -->
       <div class="table-responsive">
-        <table class="table table-striped table-hover">
+        <table class="table table-striped table-hover align-middle">
           <thead class="table-dark">
             <tr>
-              <th>Invoice Number</th>
-              <th>Invoice Date</th>
+              <th>Reference #</th>
+              <th>Date</th>
               <th>Customer</th>
+              <th>Type</th>
               <th class="text-end">Gross Total</th>
               <th class="text-end">Total Allocated</th>
               <th class="text-end">Outstanding</th>
+              <th class="text-end">Unallocated Credit</th>
+              <th class="text-end">Projected Remaining</th>
               <th class="text-end">Age Days</th>
               <th>Age Bucket</th>
               <th>Status</th>
+              <th>Projected Coverage</th>
             </tr>
           </thead>
           <tbody>
             {% if grouped_data %}
               {% for group_name, items in grouped_data.items %}
                 <tr class="table-secondary">
-                  <td colspan="9"><strong>{{ group_name }}</strong> ({{ items|length }} invoices)</td>
+                  <td colspan="13">
+                    <strong>{{ group_name }}</strong> ({{ items|length }} items)
+                    {% if group_by == 'customer' %}
+                      {% for k, v in customer_group_summary.items %}
+                        {% if k == group_name %}
+                          <span class="ms-3" style="font-size:0.82rem;">
+                            Outstanding: <strong style="color:#fd7e14;">{{ v.outstanding|floatformat:2 }}</strong>
+                            &nbsp;|&nbsp; Unallocated Credit: <strong style="color:#198754;">{{ v.credit|floatformat:2 }}</strong>
+                            &nbsp;|&nbsp; Net After Credit: <strong style="color:#dc3545;">{{ v.net|floatformat:2 }}</strong>
+                            {% if v.excess > 0 %}&nbsp;|&nbsp; Excess Credit: <strong>{{ v.excess|floatformat:2 }}</strong>{% endif %}
+                          </span>
+                        {% endif %}
+                      {% endfor %}
+                    {% endif %}
+                  </td>
                 </tr>
                 {% for item in items %}
-                <tr>
+                <tr class="{% if item.coverage == 'full' %}table-success{% elif item.coverage == 'partial' %}table-warning{% endif %}">
                   <td>{{ item.invoice_number }}</td>
                   <td>{{ item.invoice_date|date:"Y-m-d" }}</td>
                   <td>{{ item.customer_code }}-{{ item.customer_name }}</td>
-                  <td class="text-end">{{ item.gross_total }}</td>
-                  <td class="text-end">{{ item.total_allocated }}</td>
-                  <td class="text-end"><strong>{{ item.outstanding }}</strong></td>
+                  <td>
+                    <span class="badge
+                      {% if item.item_type == 'Opening Balance' %}bg-dark
+                      {% elif item.item_type == 'Expense' %}bg-info
+                      {% elif item.item_type == 'Settlement' %}bg-primary
+                      {% elif item.item_type == 'Adjustment (Dr)' %}bg-warning text-dark
+                      {% else %}bg-secondary{% endif %}" title="{{ item.description }}">{{ item.item_type }}</span>
+                  </td>
+                  <td class="text-end">{{ item.gross_total|floatformat:2 }}</td>
+                  <td class="text-end">{{ item.total_allocated|floatformat:2 }}</td>
+                  <td class="text-end">
+                    <strong class="{% if item.coverage == 'full' %}text-decoration-line-through{% endif %}" style="color:#fd7e14;">{{ item.outstanding|floatformat:2 }}</strong>
+                  </td>
+                  <td class="text-end" style="color:#198754;font-weight:600;">{{ item.customer_credit|floatformat:2 }}</td>
+                  <td class="text-end">{% if show_credit %}{{ item.projected_remaining|floatformat:2 }}{% else %}&mdash;{% endif %}</td>
                   <td class="text-end">{{ item.age_days }}</td>
                   <td>
                     <span class="badge 
@@ -114,25 +176,52 @@
                     </span>
                   </td>
                   <td>
-                    <span class="badge 
-                      {% if item.payment_status == 'Pending' %}bg-danger
-                      {% elif item.payment_status == 'Partial' %}bg-warning
-                      {% else %}bg-success{% endif %}">
-                      {{ item.payment_status }}
-                    </span>
+                    {% if item.item_type == 'Invoice' %}
+                      <span class="badge
+                        {% if item.payment_status == 'Pending' %}bg-danger
+                        {% elif item.payment_status == 'Partial' %}bg-warning
+                        {% else %}bg-success{% endif %}">
+                        {{ item.payment_status }}
+                      </span>
+                    {% else %}
+                      <span class="text-muted">&mdash;</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if not show_credit %}
+                      <span class="text-muted">&mdash;</span>
+                    {% elif item.coverage == 'full' %}
+                      <span class="badge bg-success" title="Projected fully covered by customer's unallocated credit; not yet allocated.">Covered (projected)</span>
+                    {% elif item.coverage == 'partial' %}
+                      <span class="badge bg-warning text-dark" title="Projected partially covered by customer's unallocated credit; not yet allocated.">Partial (projected: {{ item.projected_covered|floatformat:2 }})</span>
+                    {% else %}
+                      <span class="text-muted">&mdash;</span>
+                    {% endif %}
                   </td>
                 </tr>
                 {% endfor %}
               {% endfor %}
             {% else %}
               {% for item in aging_data %}
-              <tr>
+              <tr class="{% if item.coverage == 'full' %}table-success{% elif item.coverage == 'partial' %}table-warning{% endif %}">
                 <td>{{ item.invoice_number }}</td>
                 <td>{{ item.invoice_date|date:"Y-m-d" }}</td>
                 <td>{{ item.customer_code }}-{{ item.customer_name }}</td>
-                <td class="text-end">{{ item.gross_total }}</td>
-                <td class="text-end">{{ item.total_allocated }}</td>
-                <td class="text-end"><strong>{{ item.outstanding }}</strong></td>
+                <td>
+                  <span class="badge
+                    {% if item.item_type == 'Opening Balance' %}bg-dark
+                    {% elif item.item_type == 'Expense' %}bg-info
+                    {% elif item.item_type == 'Settlement' %}bg-primary
+                    {% elif item.item_type == 'Adjustment (Dr)' %}bg-warning text-dark
+                    {% else %}bg-secondary{% endif %}" title="{{ item.description }}">{{ item.item_type }}</span>
+                </td>
+                <td class="text-end">{{ item.gross_total|floatformat:2 }}</td>
+                <td class="text-end">{{ item.total_allocated|floatformat:2 }}</td>
+                <td class="text-end">
+                  <strong class="{% if item.coverage == 'full' %}text-decoration-line-through{% endif %}" style="color:#fd7e14;">{{ item.outstanding|floatformat:2 }}</strong>
+                </td>
+                <td class="text-end" style="color:#198754;font-weight:600;">{{ item.customer_credit|floatformat:2 }}</td>
+                <td class="text-end">{% if show_credit %}{{ item.projected_remaining|floatformat:2 }}{% else %}&mdash;{% endif %}</td>
                 <td class="text-end">{{ item.age_days }}</td>
                 <td>
                   <span class="badge 
@@ -145,12 +234,27 @@
                   </span>
                 </td>
                 <td>
-                  <span class="badge 
-                    {% if item.payment_status == 'Pending' %}bg-danger
-                    {% elif item.payment_status == 'Partial' %}bg-warning
-                    {% else %}bg-success{% endif %}">
-                    {{ item.payment_status }}
-                  </span>
+                  {% if item.item_type == 'Invoice' %}
+                    <span class="badge
+                      {% if item.payment_status == 'Pending' %}bg-danger
+                      {% elif item.payment_status == 'Partial' %}bg-warning
+                      {% else %}bg-success{% endif %}">
+                      {{ item.payment_status }}
+                    </span>
+                  {% else %}
+                    <span class="text-muted">&mdash;</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if not show_credit %}
+                    <span class="text-muted">&mdash;</span>
+                  {% elif item.coverage == 'full' %}
+                    <span class="badge bg-success" title="Projected fully covered by customer's unallocated credit; not yet allocated.">Covered (projected)</span>
+                  {% elif item.coverage == 'partial' %}
+                    <span class="badge bg-warning text-dark" title="Projected partially covered by customer's unallocated credit; not yet allocated.">Partial (projected: {{ item.projected_covered|floatformat:2 }})</span>
+                  {% else %}
+                    <span class="text-muted">&mdash;</span>
+                  {% endif %}
                 </td>
               </tr>
               {% endfor %}
@@ -158,6 +262,28 @@
           </tbody>
         </table>
       </div>
+
+      {% if unallocated_only_customers %}
+      <div class="mt-4">
+        <h6 class="mb-2">Customers with Unallocated Credit but No Open Items</h6>
+        <table class="table table-sm table-bordered" style="max-width:600px;">
+          <thead class="table-light">
+            <tr>
+              <th>Customer</th>
+              <th class="text-end">Unallocated Credit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in unallocated_only_customers %}
+            <tr>
+              <td>{{ c.customer_code }}</td>
+              <td class="text-end">{{ c.unallocated_credit|floatformat:2 }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
     </div>
   </div>
 </main>
@@ -165,12 +291,14 @@
 <script>
 function changeGroupBy() {
   var groupBy = document.getElementById('group_by').value;
-  window.location.href = '?group_by=' + groupBy;
+  var showCredit = document.getElementById('show_credit').value;
+  window.location.href = '?group_by=' + groupBy + '&show_credit=' + showCredit;
 }
 
 function exportReport(format) {
   var groupBy = document.getElementById('group_by').value;
-  window.location.href = '?group_by=' + groupBy + '&export=' + format;
+  var showCredit = document.getElementById('show_credit').value;
+  window.location.href = '?group_by=' + groupBy + '&show_credit=' + showCredit + '&export=' + format;
 }
 </script>
 {% endblock %}

@@ -7117,70 +7117,186 @@ def refresh_twine_inventory(request):
 
 
 def invoice_aging_report(request):
-    from .models import Invoice, PaymentAllocation, PaymentReceipt
+    from .models import (
+        Invoice, PaymentAllocation, PaymentReceipt, OpeningBalance,
+        Expense, SettlementInvoice, Parties,
+    )
     from datetime import date, timedelta
     from decimal import Decimal
+    from collections import defaultdict
     import csv
     from django.http import HttpResponse
 
     # Get filter parameters
     group_by = request.GET.get('group_by', 'customer')  # customer, age, none
     export_format = request.GET.get('export', None)  # csv, pdf, or None
+    show_credit = request.GET.get('show_credit', '1') != '0'
 
-    # Fetch pending and partially paid invoices
-    invoices = Invoice.objects.filter(
-        payment_status__in=['Pending', 'Partial']
-    ).exclude(
-        payment_status__in=['Paid', 'WrittenOff', 'Cancelled']
-    )
+    # Pre-aggregate allocation totals (avoids N+1 queries)
+    def _alloc_map(field):
+        out = {}
+        for row in PaymentAllocation.objects.filter(**{field + '__isnull': False}).values(field).annotate(total=Sum('allocated_amount')):
+            out[row[field]] = row['total'] or Decimal('0')
+        return out
 
-    # Calculate aging for each invoice
+    inv_alloc = _alloc_map('invoice__invoice_number')
+    pay_alloc = _alloc_map('payment_id')
+    ob_alloc = _alloc_map('opening_balance_id')
+    exp_alloc = _alloc_map('expense_id')
+    si_alloc = _alloc_map('settlement_invoice_id')
+
+    party_names = {p.code: p.name for p in Parties.objects.all()}
+
+    # Build open items and customer credits using the SAME rules as Outstanding Payment List:
+    #   Debit / open items: Opening Balance (Debit), Invoices, Customer Expenses, Settlement Invoices, Adjustment(Dr) receipts
+    #   Credits: Opening Balance (Credit), unallocated receipt balances (Payment / Adjustment(Cr))
     aging_data = []
+    credit_by_customer = defaultdict(lambda: Decimal('0'))
     today = date.today()
+    q2 = Decimal('0.01')
 
-    for invoice in invoices:
-        # Calculate total allocated amount
-        total_allocated = PaymentAllocation.objects.filter(
-            invoice__invoice_number=invoice.invoice_number
-        ).aggregate(
-            total=Sum('allocated_amount')
-        )['total'] or Decimal('0')
+    def _age_bucket(age_days):
+        if age_days <= 30:
+            return '0-30 Days'
+        elif age_days <= 60:
+            return '31-60 Days'
+        elif age_days <= 90:
+            return '61-90 Days'
+        elif age_days <= 120:
+            return '91-120 Days'
+        return '120+ Days'
 
-        # Calculate outstanding balance
-        outstanding = invoice.gross_total - total_allocated
-
-        # Calculate age in days
-        if invoice.invoice_date:
-            age_days = (today - invoice.invoice_date).days
+    def _add_item(ref, dt, code, name, gross, allocated, outstanding, item_type, desc=''):
+        if dt:
+            age_days = (today - dt).days
         else:
             age_days = 0
-
-        # Determine age bucket
-        if age_days <= 30:
-            age_bucket = '0-30 Days'
-        elif age_days <= 60:
-            age_bucket = '31-60 Days'
-        elif age_days <= 90:
-            age_bucket = '61-90 Days'
-        elif age_days <= 120:
-            age_bucket = '91-120 Days'
-        else:
-            age_bucket = '120+ Days'
-
         aging_data.append({
-            'invoice_number': invoice.invoice_number,
-            'invoice_date': invoice.invoice_date,
-            'customer_code': invoice.customer_code,
-            'customer_name': invoice.customer_name,
-            'gross_total': invoice.gross_total,
-            'total_allocated': total_allocated,
+            'invoice_number': ref,
+            'invoice_date': dt,
+            'customer_code': code,
+            'customer_name': name,
+            'item_type': item_type,
+            'description': desc,
+            'gross_total': gross,
+            'total_allocated': allocated,
             'outstanding': outstanding,
             'age_days': age_days,
-            'age_bucket': age_bucket,
-            'payment_status': invoice.payment_status,
+            'age_bucket': _age_bucket(age_days),
+            'payment_status': item_type,
+            'customer_credit': Decimal('0.00'),
+            'projected_covered': Decimal('0.00'),
+            'projected_remaining': outstanding,
+            'coverage': 'none',
         })
 
+    # 1) Opening Balances (both Debit = open item, Credit = customer credit)
+    for ob in OpeningBalance.objects.all():
+        code = ob.customer_id or ''
+        if not code:
+            continue
+        alloc = ob_alloc.get(ob.opening_balance_id, Decimal('0'))
+        balance = (ob.amount or Decimal('0')) - alloc
+        if balance <= 0:
+            continue
+        comment = ob.display_comment or ''
+        desc = 'Opening Balance' + (f' ({comment})' if comment else '')
+        if (ob.balance_type or 'Debit') == 'Credit':
+            credit_by_customer[code] += balance
+            continue
+        ref = ob.ob_number or f'OBAL-{ob.opening_balance_id}'
+        _add_item(ref, ob.opening_date, code, party_names.get(code, ''), ob.amount or Decimal('0'), alloc, balance, 'Opening Balance', desc)
+
+    # 2) Invoices (open balance > 0; same as Outstanding Payment List — status-independent)
+    for inv in Invoice.objects.all():
+        code = inv.customer_code or ''
+        alloc = inv_alloc.get(inv.invoice_number, Decimal('0'))
+        outstanding = (inv.gross_total or Decimal('0')) - alloc
+        if outstanding <= 0:
+            continue
+        _add_item(inv.invoice_number, inv.invoice_date, code, inv.customer_name or party_names.get(code, ''),
+                  inv.gross_total or Decimal('0'), alloc, outstanding, 'Invoice', 'Invoice issued')
+
+    # 3) Customer Expenses
+    for exp in Expense.objects.filter(bill_to='Customer'):
+        vendor = exp.vendor or ''
+        if not vendor or vendor == 'Not Applicable':
+            continue
+        code = vendor.split('-')[0].strip()
+        alloc = exp_alloc.get(exp.expense_id, Decimal('0'))
+        outstanding = (exp.expense_amount or Decimal('0')) - alloc
+        if outstanding <= 0:
+            continue
+        comment = exp.display_comment or ''
+        desc = (exp.expense_category or 'Expense') + (f' ({comment})' if comment else '')
+        _add_item(f'EXP-{exp.expense_id}', exp.expense_date, code, party_names.get(code, ''),
+                  exp.expense_amount or Decimal('0'), alloc, outstanding, 'Expense', desc)
+
+    # 4) Settlement Invoices
+    for si in SettlementInvoice.objects.all():
+        code = si.customer_id or ''
+        alloc = si_alloc.get(si.settlement_id, Decimal('0'))
+        outstanding = (si.amount or Decimal('0')) - alloc
+        if outstanding <= 0:
+            continue
+        comment = si.display_comment or ''
+        desc = 'Settlement Invoice Issued' + (f' ({comment})' if comment else '')
+        _add_item(si.settlement_invoice_number, si.settlement_date, code, party_names.get(code, ''),
+                  si.amount or Decimal('0'), alloc, outstanding, 'Settlement', desc)
+
+    # 5) Payment Receipts: unallocated balance = credit (Payment / Adjustment(Cr)) or open item (Adjustment(Dr))
+    for receipt in PaymentReceipt.objects.all():
+        code = receipt.customer_id or ''
+        if not code:
+            continue
+        alloc = pay_alloc.get(receipt.payment_id, Decimal('0'))
+        available = (receipt.total_received or Decimal('0')) - alloc
+        if available <= 0:
+            continue
+        if receipt.allocation_status == 'Fully Allocated':
+            continue
+        ttype = receipt.transaction_type or 'Payment'
+        if ttype == 'Adjustment(Dr)':
+            comment = receipt.display_comment or ''
+            desc = 'Payment Adjustment(Dr)' + (f' ({comment})' if comment else '')
+            _add_item(receipt.receipt_no, receipt.payment_date, code, party_names.get(code, ''),
+                      available, Decimal('0'), available, 'Adjustment (Dr)', desc)
+        else:
+            credit_by_customer[code] += available
+
+    # Projected FIFO coverage: apply each customer's credit to oldest open items first.
+    # Projection only; does NOT change actual allocations or invoice status.
+    by_customer = defaultdict(list)
+    for item in aging_data:
+        by_customer[item['customer_code'] or ''].append(item)
+
+    for code, items in by_customer.items():
+        # Stable chronological order (oldest first) — matches Outstanding Payment List ordering
+        items.sort(key=lambda x: x['invoice_date'] or date.min)
+        credit = credit_by_customer.get(code, Decimal('0'))
+        net_credit = credit if credit > 0 else Decimal('0')
+        remaining_credit = net_credit
+        for it in items:
+            out = it['outstanding'] or Decimal('0')
+            if show_credit and out > 0 and remaining_credit > 0:
+                covered = min(out, remaining_credit)
+                remaining_credit -= covered
+            else:
+                covered = Decimal('0')
+            covered = covered.quantize(q2)
+            remaining = (out - covered) if out > 0 else out
+            it['customer_credit'] = credit.quantize(q2)
+            it['projected_covered'] = covered
+            it['projected_remaining'] = remaining
+            if covered <= 0:
+                it['coverage'] = 'none'
+            elif covered >= out:
+                it['coverage'] = 'full'
+            else:
+                it['coverage'] = 'partial'
+
     # Group data based on selection
+    customer_group_summary = {}
     if group_by == 'customer':
         grouped_data = {}
         for item in aging_data:
@@ -7188,19 +7304,61 @@ def invoice_aging_report(request):
             if customer_key not in grouped_data:
                 grouped_data[customer_key] = []
             grouped_data[customer_key].append(item)
+        for customer_key, items in grouped_data.items():
+            code = items[0]['customer_code'] or ''
+            credit = credit_by_customer.get(code, Decimal('0'))
+            grp_out = sum((i['outstanding'] or Decimal('0')) for i in items)
+            credit_pos = credit if credit > 0 else Decimal('0')
+            customer_group_summary[customer_key] = {
+                'outstanding': grp_out,
+                'credit': credit,
+                'net': grp_out - credit_pos if grp_out > credit_pos else Decimal('0'),
+                'excess': credit_pos - grp_out if credit_pos > grp_out else Decimal('0'),
+                'projected_remaining': sum((i['projected_remaining'] or Decimal('0')) for i in items),
+            }
+        # Ensure rows within each customer group are in chronological order
+        for customer_key, items in grouped_data.items():
+            items.sort(key=lambda x: x['invoice_date'] or date.min)
     elif group_by == 'age':
         grouped_data = {}
         for item in aging_data:
             if item['age_bucket'] not in grouped_data:
                 grouped_data[item['age_bucket']] = []
             grouped_data[item['age_bucket']].append(item)
+        for bucket, items in grouped_data.items():
+            items.sort(key=lambda x: x['invoice_date'] or date.min)
     else:
         grouped_data = None  # No grouping
+        aging_data.sort(key=lambda x: x['invoice_date'] or date.min)
+
+    # Customers that have unallocated credit but no open debit items in this report
+    unallocated_only_customers = []
+    for code, credit in credit_by_customer.items():
+        if credit > 0 and code not in by_customer:
+            unallocated_only_customers.append({
+                'customer_code': code,
+                'unallocated_credit': credit.quantize(q2),
+            })
+    unallocated_only_customers.sort(key=lambda x: str(x['customer_code']))
 
     # Calculate summary statistics
     total_outstanding = sum(item['outstanding'] for item in aging_data)
     total_invoices = len(aging_data)
-    
+
+    # Per-customer net after unallocated credit (matches Outstanding Payment List net balance)
+    total_credit_in_report = Decimal('0')
+    net_outstanding = Decimal('0')
+    excess_credit = Decimal('0')
+    for code, items in by_customer.items():
+        cust_out = sum((i['outstanding'] or Decimal('0')) for i in items)
+        credit = credit_by_customer.get(code, Decimal('0'))
+        credit_pos = credit if credit > 0 else Decimal('0')
+        total_credit_in_report += credit_pos
+        if cust_out > credit_pos:
+            net_outstanding += cust_out - credit_pos
+        elif credit_pos > cust_out:
+            excess_credit += credit_pos - cust_out
+
     # Calculate outstanding by age buckets
     age_bucket_totals = {
         '0_30_Days': sum(item['outstanding'] for item in aging_data if item['age_bucket'] == '0-30 Days'),
@@ -7217,9 +7375,10 @@ def invoice_aging_report(request):
 
         writer = csv.writer(response)
         writer.writerow([
-            'Invoice Number', 'Invoice Date', 'Customer Code', 'Customer Name',
+            'Reference Number', 'Date', 'Customer Code', 'Customer Name', 'Type',
             'Gross Total', 'Total Allocated', 'Outstanding', 'Age Days',
-            'Age Bucket', 'Payment Status'
+            'Age Bucket', 'Status', 'Customer Unallocated Credit',
+            'Projected Coverage', 'Projected Remaining'
         ])
 
         for item in aging_data:
@@ -7228,12 +7387,16 @@ def invoice_aging_report(request):
                 item['invoice_date'],
                 item['customer_code'],
                 item['customer_name'],
+                item['item_type'],
                 item['gross_total'],
                 item['total_allocated'],
                 item['outstanding'],
                 item['age_days'],
                 item['age_bucket'],
                 item['payment_status'],
+                item['customer_credit'],
+                item['coverage'],
+                item['projected_remaining'],
             ])
 
         return response
@@ -7246,8 +7409,14 @@ def invoice_aging_report(request):
         html_string = render_to_string('marania_invoice_app/invoice_aging_report_pdf.html', {
             'aging_data': aging_data,
             'grouped_data': grouped_data,
+            'customer_group_summary': customer_group_summary,
             'group_by': group_by,
             'today': today,
+            'show_credit': show_credit,
+            'total_outstanding': total_outstanding,
+            'total_unallocated_credit': total_credit_in_report,
+            'net_outstanding': net_outstanding,
+            'unallocated_only_customers': unallocated_only_customers,
         })
 
         html = HTML(string=html_string)
@@ -7261,13 +7430,18 @@ def invoice_aging_report(request):
     return render(request, 'marania_invoice_app/invoice_aging_report.html', {
         'aging_data': aging_data,
         'grouped_data': grouped_data,
+        'customer_group_summary': customer_group_summary,
         'group_by': group_by,
         'today': today,
+        'show_credit': show_credit,
         'total_outstanding': total_outstanding,
         'total_invoices': total_invoices,
+        'total_unallocated_credit': total_credit_in_report,
+        'net_outstanding': net_outstanding,
+        'excess_credit': excess_credit,
+        'unallocated_only_customers': unallocated_only_customers,
         'age_bucket_totals': age_bucket_totals,
     })
-
 
 def trend_analytics(request):
     from datetime import date, datetime, timedelta
