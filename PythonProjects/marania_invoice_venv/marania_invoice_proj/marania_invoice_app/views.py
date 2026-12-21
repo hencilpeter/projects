@@ -2308,6 +2308,22 @@ def backup_sync(request):
 
 
 # report functions 
+def _resolve_report_params(request):
+    """Resolve report key and date range for report page / exports with safe defaults."""
+    report_key = request.GET.get("report") or "invoice"
+    if report_key not in REPORT_CONFIG:
+        report_key = "invoice"
+    start_date = request.GET.get("start_date")
+    end_date = request.GET.get("end_date")
+    if not start_date or not end_date:
+        from datetime import datetime, timedelta
+        today = datetime.now().date()
+        start_date = today.replace(day=1).strftime("%Y-%m-%d")
+        next_month = today.replace(day=28) + timedelta(days=4)
+        end_date = (next_month.replace(day=1) - timedelta(days=1)).strftime("%Y-%m-%d")
+    return report_key, start_date, end_date
+
+
 def report_page(request):
     from datetime import datetime, timedelta
     
@@ -2340,9 +2356,7 @@ def report_page(request):
 
 
 def report_csv(request):
-    report_key = request.GET.get("report")
-    start_date = request.GET.get("start_date")
-    end_date = request.GET.get("end_date")
+    report_key, start_date, end_date = _resolve_report_params(request)
 
     qs = get_report_queryset(report_key, start_date, end_date)
     rows = serialize_report_data(report_key, qs)
@@ -2360,9 +2374,7 @@ def report_csv(request):
 
 
 def report_pdf(request):
-    report_key = request.GET.get("report")
-    start_date = request.GET.get("start_date")
-    end_date = request.GET.get("end_date")
+    report_key, start_date, end_date = _resolve_report_params(request)
 
     qs = get_report_queryset(report_key, start_date, end_date)
     rows = serialize_report_data(report_key, qs)
@@ -7456,7 +7468,7 @@ def invoice_aging_report(request):
             writer.writerow([
                 'Reference Number', 'Date', 'Customer Code', 'Customer Name', 'Type',
                 'Gross Total', 'Total Allocated', 'Outstanding', 'Age Days',
-                'Age Bucket', 'Status', 'Customer Unallocated Credit',
+                'Age Bucket', 'Customer Unallocated Credit',
                 'Projected Coverage', 'Projected Remaining'
             ])
             for item in aging_data:
@@ -7471,7 +7483,6 @@ def invoice_aging_report(request):
                     item['outstanding'],
                     item['age_days'],
                     item['age_bucket'],
-                    item['payment_status'],
                     item['customer_credit'],
                     item['coverage'],
                     item['projected_remaining'],

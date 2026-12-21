@@ -23,8 +23,8 @@
 
   <div class="col-md-3">
     <button class="btn btn-primary">Apply</button>
-    <a href="{% url 'report_csv' %}?{{ request.GET.urlencode }}" class="btn btn-success">CSV</a>
-    <a href="{% url 'report_pdf' %}?{{ request.GET.urlencode }}" class="btn btn-danger">PDF</a>
+    <a href="{% url 'report_csv' %}?report={{ current_report|urlencode }}&start_date={{ start_date|urlencode }}&end_date={{ end_date|urlencode }}" class="btn btn-success">CSV</a>
+    <a href="{% url 'report_pdf' %}?report={{ current_report|urlencode }}&start_date={{ start_date|urlencode }}&end_date={{ end_date|urlencode }}" class="btn btn-danger">PDF</a>
   </div>
 </form>
 

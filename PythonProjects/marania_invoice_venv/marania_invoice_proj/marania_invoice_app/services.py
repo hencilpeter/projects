@@ -87,6 +87,8 @@ def import_data(model_name, file, file_type):
 
 
 def get_report_queryset(report_key, start_date, end_date):
+    if report_key not in REPORT_CONFIG:
+        report_key = "invoice"
     config = REPORT_CONFIG[report_key]
     model = config["model"]
     date_field = config["date_field"]

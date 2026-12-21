@@ -147,7 +147,6 @@
               <th class="text-end">Projected Remaining</th>
               <th class="text-end">Age Days</th>
               <th>Age Bucket</th>
-              <th>Status</th>
               <th>Projected Coverage</th>
             </tr>
           </thead>
@@ -155,7 +154,7 @@
             {% if grouped_data %}
               {% for group_name, items in grouped_data.items %}
                 <tr class="table-secondary">
-                  <td colspan="13">
+                  <td colspan="12">
                     <strong>{{ group_name }}</strong> ({{ items|length }} items)
                     {% if group_by == 'customer' %}
                       {% for k, v in customer_group_summary.items %}
@@ -203,18 +202,6 @@
                     </span>
                   </td>
                   <td>
-                    {% if item.item_type == 'Invoice' %}
-                      <span class="badge
-                        {% if item.payment_status == 'Pending' %}bg-danger
-                        {% elif item.payment_status == 'Partial' %}bg-warning
-                        {% else %}bg-success{% endif %}">
-                        {{ item.payment_status }}
-                      </span>
-                    {% else %}
-                      <span class="text-muted">&mdash;</span>
-                    {% endif %}
-                  </td>
-                  <td>
                     {% if not show_credit %}
                       <span class="text-muted">&mdash;</span>
                     {% elif item.coverage == 'full' %}
@@ -259,18 +246,6 @@
                     {% else %}bg-danger{% endif %}">
                     {{ item.age_bucket }}
                   </span>
-                </td>
-                <td>
-                  {% if item.item_type == 'Invoice' %}
-                    <span class="badge
-                      {% if item.payment_status == 'Pending' %}bg-danger
-                      {% elif item.payment_status == 'Partial' %}bg-warning
-                      {% else %}bg-success{% endif %}">
-                      {{ item.payment_status }}
-                    </span>
-                  {% else %}
-                    <span class="text-muted">&mdash;</span>
-                  {% endif %}
                 </td>
                 <td>
                   {% if not show_credit %}
