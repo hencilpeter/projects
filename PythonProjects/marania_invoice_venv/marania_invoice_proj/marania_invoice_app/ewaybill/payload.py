@@ -250,7 +250,7 @@ def default_form_values(invoice, company, party, config):
         "to_pincode": to_pin or "",
         "to_state_code": to_state or "",
         "to_place": (invoice.destination if invoice else "") or (invoice.ship_to_customer_name if invoice else "") or "",
-        "distance_km": getattr(invoice, "transport_distance_km", 0) or 0,
+        "distance_km": getattr(invoice, "transport_distance_km", 0) or getattr(party, "distance_km", 0) or 0,
         "trans_mode": getattr(invoice, "transport_mode", "") or getattr(config, "default_transport_mode", "1") or "1",
         "vehicle_no": getattr(invoice, "vehicle_name_number", "") or "",
         "vehicle_type": getattr(invoice, "vehicle_type", "") or getattr(config, "default_vehicle_type", "R") or "R",

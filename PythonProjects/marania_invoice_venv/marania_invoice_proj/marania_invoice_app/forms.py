@@ -21,16 +21,20 @@ class CustomerForm(forms.ModelForm):
     class Meta:
         model = Parties
         fields = [
-            'code', 'name', 'gst', 'phone', 'email',
+            'code', 'name', 'gst', 'phone', 'email', 'distance_km',
             'address_bill_to', 'address_ship_to', 'is_within_state',
             'partyroles'
         ]
+        labels = {
+            'distance_km': 'Distance (KM)',
+        }
         widgets = {
             'code': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Code'}),
             'name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Name'}),
             'gst': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'GST'}),
             'phone': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Phone'}),
             'email': forms.EmailInput(attrs={'class': 'form-control', 'placeholder': 'Email'}),
+            'distance_km': forms.NumberInput(attrs={'class': 'form-control', 'placeholder': 'Distance (KM)', 'min': 0, 'max': 4000}),
             'address_bill_to': forms.Textarea(attrs={'class': 'form-control', 'rows': 4, 'style': 'width:400px;', 'placeholder': 'Billing address'}),
             'address_ship_to': forms.Textarea(attrs={'class': 'form-control', 'rows': 4, 'style': 'width:400px;', 'placeholder': 'Shipping address'}),
             'is_within_state': forms.Select(attrs={'class': 'form-select'}, choices=[(True, 'Yes'), (False, 'No')]),

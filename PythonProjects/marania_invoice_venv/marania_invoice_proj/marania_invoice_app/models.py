@@ -29,6 +29,7 @@ class Parties(models.Model):
     name = models.CharField(max_length=255)
     gst = models.CharField(max_length=20, blank=True, null=True)
     pincode = models.CharField(max_length=10, blank=True, null=True)
+    distance_km = models.IntegerField(blank=True, null=True, help_text='Distance from Marania Filaments in KM')
     phone = models.CharField(max_length=50, blank=True, null=True)
     email = models.EmailField(blank=True, null=True)
     address_bill_to = models.TextField(blank=True, null=True)

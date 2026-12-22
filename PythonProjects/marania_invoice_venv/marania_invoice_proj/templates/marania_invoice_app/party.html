@@ -77,6 +77,9 @@
             <div class="col-md-3">
               {{ form.is_within_state.label_tag }} {{ form.is_within_state }} {{ form.is_within_state.errors }}
             </div>
+            <div class="col-md-4">
+              {{ form.distance_km.label_tag }} {{ form.distance_km }} {{ form.distance_km.errors }}
+            </div>
           </div>
 
           <div class="row g-3 mt-2">
@@ -123,6 +126,7 @@
             <th>GST</th>
             <th style="width: 100px;">Phone</th>
             <th>Email</th>
+            <th style="width: 110px;">Distance (KM)</th>
             <th>Bill To</th>
             <th>Ship To</th>
             <th>Intrastate</th>
@@ -133,11 +137,12 @@
           <tr id="filter-row">
             <th><select class="filter-input" id="filter-code"><option value="">All</option></select></th>
             <th><select class="filter-input" id="filter-name"><option value="">All</option></select></th>
-            <th><input type="text" class="filter-input" placeholder="GST"></th>
-            <th><input type="text" class="filter-input" placeholder="Phone"></th>
-            <th><input type="text" class="filter-input" placeholder="Email"></th>
-            <th><input type="text" class="filter-input" placeholder="Bill To"></th>
-            <th><input type="text" class="filter-input" placeholder="Ship To"></th>
+            <th><input type="text" class="filter-input" id="filter-gst" placeholder="GST"></th>
+            <th><input type="text" class="filter-input" id="filter-phone" placeholder="Phone"></th>
+            <th><input type="text" class="filter-input" id="filter-email" placeholder="Email"></th>
+            <th><input type="text" class="filter-input" id="filter-distance" placeholder="Distance (KM)"></th>
+            <th><input type="text" class="filter-input" id="filter-bill" placeholder="Bill To"></th>
+            <th><input type="text" class="filter-input" id="filter-ship" placeholder="Ship To"></th>
             <th><select class="filter-input" id="filter-intrastate"><option value="">All</option><option value="Yes">Yes</option><option value="No">No</option></select></th>
             <th><select class="filter-input" id="filter-roles"><option value="">All</option></select></th>
             <th><button class="btn btn-warning btn-sm" id="clear-filters">Clear</button></th>
@@ -151,6 +156,7 @@
             <td>{{ customer.gst }}</td>
             <td>{{ customer.phone }}</td>
             <td>{{ customer.email }}</td>
+            <td>{{ customer.distance_km|default_if_none:"—" }}</td>
             <td>{{ customer.address_bill_to }}</td>
             <td>{{ customer.address_ship_to }}</td>
             <td>{{ customer.is_within_state|yesno:"Yes,No" }}</td>
@@ -160,7 +166,7 @@
             </td>
           </tr>
           {% empty %}
-          <tr><td colspan="10" class="text-center">No customers found.</td></tr>
+          <tr><td colspan="11" class="text-center">No customers found.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -226,6 +232,7 @@ document.addEventListener('click', e => {
       form.querySelector('input[name="gst"]').value = data.gst;
       form.querySelector('input[name="phone"]').value = data.phone;
       form.querySelector('input[name="email"]').value = data.email;
+      form.querySelector('input[name="distance_km"]').value = data.distance_km ?? '';
       form.querySelector('textarea[name="address_bill_to"]').value = data.address_bill_to;
       form.querySelector('textarea[name="address_ship_to"]').value = data.address_ship_to;
       form.querySelector('select[name="is_within_state"]').value = data.is_within_state ? 'True' : 'False';
@@ -269,6 +276,7 @@ if (codeInput) {
         form.querySelector('input[name="gst"]').value = data.gst || '';
         form.querySelector('input[name="phone"]').value = data.phone || '';
         form.querySelector('input[name="email"]').value = data.email || '';
+        form.querySelector('input[name="distance_km"]').value = data.distance_km ?? '';
         form.querySelector('textarea[name="address_bill_to"]').value = data.address_bill_to || '';
         form.querySelector('textarea[name="address_ship_to"]').value = data.address_ship_to || '';
         form.querySelector('select[name="is_within_state"]').value = data.is_within_state ? 'True' : 'False';
@@ -300,22 +308,28 @@ function applyFilters() {
   const nameFilter = document.getElementById('filter-name').value.toLowerCase();
   const intrastateFilter = document.getElementById('filter-intrastate').value;
   const rolesFilter = document.getElementById('filter-roles').value.toLowerCase();
-
-  const inputs = Array.from(document.querySelectorAll('#filter-row input')).map(i => i.value.toLowerCase());
+  const gstFilter = document.getElementById('filter-gst').value.toLowerCase();
+  const phoneFilter = document.getElementById('filter-phone').value.toLowerCase();
+  const emailFilter = document.getElementById('filter-email').value.toLowerCase();
+  const distanceFilter = document.getElementById('filter-distance').value.toLowerCase();
+  const billFilter = document.getElementById('filter-bill').value.toLowerCase();
+  const shipFilter = document.getElementById('filter-ship').value.toLowerCase();
 
   tbody.querySelectorAll('tr').forEach(row => {
     const cells = row.querySelectorAll('td');
+    if (!cells.length) return;
     let show = true;
 
     if (codeFilter && !cells[0].textContent.toLowerCase().includes(codeFilter)) show = false;
     if (nameFilter && !cells[1].textContent.toLowerCase().includes(nameFilter)) show = false;
-    if (inputs[2] && !cells[2].textContent.toLowerCase().includes(inputs[2])) show = false;
-    if (inputs[3] && !cells[3].textContent.toLowerCase().includes(inputs[3])) show = false;
-    if (inputs[4] && !cells[4].textContent.toLowerCase().includes(inputs[4])) show = false;
-    if (inputs[5] && !cells[5].textContent.toLowerCase().includes(inputs[5])) show = false;
-    if (inputs[6] && !cells[6].textContent.toLowerCase().includes(inputs[6])) show = false;
-    if (intrastateFilter && cells[7].textContent !== intrastateFilter) show = false;
-    if (rolesFilter && !cells[8].textContent.toLowerCase().includes(rolesFilter)) show = false;
+    if (gstFilter && !cells[2].textContent.toLowerCase().includes(gstFilter)) show = false;
+    if (phoneFilter && !cells[3].textContent.toLowerCase().includes(phoneFilter)) show = false;
+    if (emailFilter && !cells[4].textContent.toLowerCase().includes(emailFilter)) show = false;
+    if (distanceFilter && !cells[5].textContent.toLowerCase().includes(distanceFilter)) show = false;
+    if (billFilter && !cells[6].textContent.toLowerCase().includes(billFilter)) show = false;
+    if (shipFilter && !cells[7].textContent.toLowerCase().includes(shipFilter)) show = false;
+    if (intrastateFilter && cells[8].textContent !== intrastateFilter) show = false;
+    if (rolesFilter && !cells[9].textContent.toLowerCase().includes(rolesFilter)) show = false;
 
     row.style.display = show ? '' : 'none';
   });
@@ -329,10 +343,10 @@ function populateSelectFilters() {
 
   tbody.querySelectorAll('tr').forEach(row => {
     const cells = row.querySelectorAll('td');
-    if (cells.length < 9) return;
+    if (cells.length < 10) return;
     codes.add(cells[0].textContent);
     names.add(cells[1].textContent);
-    cells[8].textContent.split(',').forEach(r => roles.add(r.trim()));
+    cells[9].textContent.split(',').forEach(r => roles.add(r.trim()));
   });
 
   const codeSelect = document.getElementById('filter-code');

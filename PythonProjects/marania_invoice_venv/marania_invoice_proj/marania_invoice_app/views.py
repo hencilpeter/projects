@@ -673,6 +673,7 @@ def load_party(request, code):
         "gst": customer.gst,
         "phone": customer.phone,
         "email": customer.email,
+        "distance_km": customer.distance_km,
         "address_bill_to": customer.address_bill_to,
         "address_ship_to": customer.address_ship_to,
         "is_within_state": customer.is_within_state,
