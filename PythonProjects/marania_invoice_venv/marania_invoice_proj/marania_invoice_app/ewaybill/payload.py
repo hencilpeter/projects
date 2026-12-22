@@ -99,7 +99,7 @@ def build_eway_payload(invoice, items, company, party, data, config=None):
     vehicle_type = str(data.get("vehicle_type") or "R")
     transporter_id = clean_gstin(data.get("transporter_id") or "")
     transporter_name = (data.get("transporter_name") or "").strip()
-    qty_unit = (data.get("qty_unit") or "KGS").strip().upper() or "KGS"
+    qty_unit = (data.get("qty_unit") or getattr(config, "default_qty_unit", None) or "KGS").strip().upper() or "KGS"
     include_items = str(data.get("include_item_list") or "").strip().lower() in ("1", "true", "on", "yes")
 
     intra_state = (from_state == to_state) or (_dec(invoice.igst_amount) <= 0 and (_dec(invoice.cgst_amount) > 0 or _dec(invoice.sgst_amount) > 0))
@@ -116,7 +116,7 @@ def build_eway_payload(invoice, items, company, party, data, config=None):
             rate = round((gst_amt / taxable) * 100, 2) if taxable > 0 else 0.0
             hsn_raw = re.sub(r"\D", "", str(item.item_hsn_code or ""))
             hsn_value = int(hsn_raw) if hsn_raw else ""
-            description = item.item_description or item.item_spec or "Goods"
+            description = item.item_description or item.item_spec or getattr(config, "default_item_name", None) or "Goods"
             detail = " ".join(x for x in [item.item_spec, item.item_colour, item.item_mesh_size, item.item_mesh_depth] if x)
             item_list.append({
                 "itemNo": item_no,
@@ -171,8 +171,8 @@ def build_eway_payload(invoice, items, company, party, data, config=None):
 
     from_addr = _flatten_addr(getattr(company, "company_address", ""))
     to_addr = _flatten_addr(invoice.customer_address or (party.address_bill_to if party else "") or "")
-    from_place = (data.get("from_place") or getattr(company, "company_state", "") or "Origin").strip()
-    to_place = (data.get("to_place") or invoice.destination or invoice.ship_to_customer_name or (party.name if party else "") or "Destination").strip()
+    from_place = (data.get("from_place") or getattr(config, "default_from_place", "") or getattr(company, "company_state", "") or "").strip()
+    to_place = (data.get("to_place") or invoice.destination or invoice.ship_to_customer_name or (party.name if party else "") or getattr(config, "default_to_place", "") or "").strip()
 
     subtotal = _float(invoice.subtotal)
     cgst = _float(invoice.cgst_amount)

@@ -193,7 +193,7 @@ def ewaybill_settings(request):
         "masked_portal_username": _mask(username, 2),
         "has_portal_password": bool(config.portal_password_enc),
         "has_api_key_saved": bool(config.api_key_enc),
-        "env_api_key_present": bool((client.os.environ.get("GSTINAPI_API_KEY") or "").strip()),
+        "env_api_key_present": bool((client.os.environ.get("EWAYBILL_API_KEY") or client.os.environ.get("GSTINAPI_API_KEY") or "").strip()),
         "env_encryption_key_present": bool((client.os.environ.get("EWAYBILL_ENCRYPTION_KEY") or "").strip()),
         "recent_logs": EwayBillLog.objects.filter(action="credentials_test")[:5],
     }
@@ -329,7 +329,7 @@ def ewaybill_generate(request, invoice_number):
                             data, g_status = client.generate_ewaybill(config, payload)
                             ewb_no = str(data.get("ewaybill_no") or "").strip()
                             if not ewb_no:
-                                raise EwayBillError("gstinapi.in response did not include an e-way bill number.", "NO_EWB_NO", g_status, data)
+                                raise EwayBillError("API provider response did not include an e-way bill number.", "NO_EWB_NO", g_status, data)
                             ewb = EwayBill.objects.create(
                                 invoice_number=invoice.invoice_number,
                                 ewaybill_no=ewb_no,
@@ -337,7 +337,7 @@ def ewaybill_generate(request, invoice_number):
                                 valid_upto=str(data.get("valid_upto") or ""),
                                 status="Generated",
                                 is_test_mode=bool(config.test_mode),
-                                doc_type="INV",
+                                doc_type=str(payload.get("docType") or config.doc_type or "INV"),
                                 doc_no=str(invoice.invoice_number),
                                 doc_date=invoice.invoice_date.strftime("%d/%m/%Y") if invoice.invoice_date else "",
                                 gstin=config.gstin,
@@ -349,7 +349,7 @@ def ewaybill_generate(request, invoice_number):
                                 vehicle_type=str(values.get("vehicle_type") or "R"),
                                 transporter_id=clean_gstin(values.get("transporter_id") or ""),
                                 transporter_name=str(values.get("transporter_name") or ""),
-                                qty_unit=str(values.get("qty_unit") or "KGS"),
+                                qty_unit=str(values.get("qty_unit") or config.default_qty_unit or "KGS"),
                                 include_item_list=str(values.get("include_item_list") or "").strip().lower() in ("1", "true", "on", "yes"),
                                 payload_json=_json_snippet(payload),
                                 response_json=_json_snippet(data),
@@ -372,12 +372,12 @@ def ewaybill_generate(request, invoice_number):
                             msg_lower = (exc.message or "").lower()
                             if "already" in msg_lower or "duplicate" in msg_lower or exc.code in ("604", "EWB_ALREADY_GENERATED"):
                                 try:
-                                    look_data, look_status = client.lookup_ewaybill(config, "INV", str(invoice.invoice_number))
+                                    look_data, look_status = client.lookup_ewaybill(config, str(payload.get("docType") or config.doc_type or "INV"), str(invoice.invoice_number))
                                     _write_log(
                                         "lookup", request, True, invoice_number=invoice.invoice_number,
                                         status_code=look_status, message="Lookup after duplicate/already-generated response",
                                         credits=_extract_credits(look_data),
-                                        request_body={"doc_type": "INV", "doc_no": invoice.invoice_number},
+                                        request_body={"doc_type": str(payload.get("docType") or config.doc_type or "INV"), "doc_no": invoice.invoice_number},
                                         response_body=look_data,
                                     )
                                     recovered = look_data
@@ -392,7 +392,7 @@ def ewaybill_generate(request, invoice_number):
                                     valid_upto=str(recovered.get("valid_upto") or ""),
                                     status="Generated",
                                     is_test_mode=bool(config.test_mode),
-                                    doc_type="INV", doc_no=str(invoice.invoice_number),
+                                    doc_type=str(payload.get("docType") or config.doc_type or "INV"), doc_no=str(invoice.invoice_number),
                                     doc_date=invoice.invoice_date.strftime("%d/%m/%Y") if invoice.invoice_date else "",
                                     gstin=config.gstin,
                                     from_pincode=str(values.get("from_pincode") or ""),
@@ -403,7 +403,7 @@ def ewaybill_generate(request, invoice_number):
                                     vehicle_type=str(values.get("vehicle_type") or "R"),
                                     transporter_id=clean_gstin(values.get("transporter_id") or ""),
                                     transporter_name=str(values.get("transporter_name") or ""),
-                                    qty_unit=str(values.get("qty_unit") or "KGS"),
+                                    qty_unit=str(values.get("qty_unit") or config.default_qty_unit or "KGS"),
                                     include_item_list=str(values.get("include_item_list") or "").strip().lower() in ("1", "true", "on", "yes"),
                                     payload_json=_json_snippet(payload),
                                     response_json=_json_snippet(recovered),
@@ -486,7 +486,7 @@ def ewaybill_pdf(request, ewaybill_no):
         data, status = client.ewaybill_pdf(config, ewaybill_no, print_type=print_type)
         b64 = data.get("pdf_base64") or ""
         if not b64:
-            raise EwayBillError("gstinapi.in did not return PDF data.", "NO_PDF", status, data)
+            raise EwayBillError("API provider did not return PDF data.", "NO_PDF", status, data)
         pdf_bytes = base64.b64decode(b64)
         log_resp = dict(data)
         log_resp.pop("pdf_base64", None)
@@ -643,7 +643,7 @@ def ewaybill_refresh(request, ewaybill_no):
             status_code=status, message="E-Way Bill details refreshed", credits=_extract_credits(resp),
             request_body=req_body, response_body=resp,
         )
-        messages.success(request, "E-Way Bill details refreshed from gstinapi.in.")
+        messages.success(request, f"E-Way Bill details refreshed from {config.provider or 'API provider'}.")
     except EwayBillError as exc:
         _log_error("refresh", request, exc, invoice_number=ewb.invoice_number, ewaybill_no=ewaybill_no, request_body=req_body)
         messages.error(request, f"Refresh failed: {exc.message}" + (f" (code {exc.code})" if exc.code else ""))

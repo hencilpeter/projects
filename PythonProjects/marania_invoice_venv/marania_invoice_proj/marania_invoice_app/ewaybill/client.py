@@ -41,7 +41,7 @@ def redact(data):
 
 
 def get_api_key(config):
-    env_key = (os.environ.get("GSTINAPI_API_KEY") or "").strip()
+    env_key = (os.environ.get("EWAYBILL_API_KEY") or os.environ.get("GSTINAPI_API_KEY") or "").strip()
     if env_key:
         return env_key
     if config and config.api_key_enc:
@@ -92,12 +92,12 @@ def post_json(config, path, body, timeout=45):
     api_key = get_api_key(config)
     if not api_key:
         raise EwayBillError(
-            "gstinapi.in API key is not configured. Add it in E-Way Bill Settings "
-            "or set GSTINAPI_API_KEY.",
+            "API key is not configured. Add it in E-Way Bill Settings "
+            "or set the API key environment variable.",
             "NO_API_KEY",
         )
 
-    base = (os.environ.get("GSTINAPI_BASE_URL") or getattr(config, "api_base_url", "") or BASE_URL).rstrip("/")
+    base = (getattr(config, "api_base_url", "") or os.environ.get("EWAYBILL_BASE_URL") or os.environ.get("GSTINAPI_BASE_URL") or BASE_URL).rstrip("/")
     if str(path).startswith("http://") or str(path).startswith("https://"):
         url = str(path)
     else:
@@ -136,22 +136,22 @@ def post_json(config, path, body, timeout=45):
             if attempt < 2:
                 time.sleep(1 + attempt)
                 continue
-            raise EwayBillError(f"Network error contacting gstinapi.in: {exc}", "NETWORK_ERROR")
+            raise EwayBillError(f"Network error contacting API provider: {exc}", "NETWORK_ERROR")
 
     if not isinstance(data, dict):
         data = {"raw": data}
 
     if data.get("success") is False:
         code = data.get("error_code") or data.get("code") or f"HTTP_{status}"
-        msg = data.get("error") or data.get("message") or "gstinapi.in rejected the request"
+        msg = data.get("error") or data.get("message") or "API provider rejected the request"
         raise EwayBillError(msg, code, status, data, data.get("credits_remaining"))
 
     if status is not None and status >= 400:
-        msg = data.get("error") or data.get("message") or f"gstinapi.in returned HTTP {status}"
+        msg = data.get("error") or data.get("message") or f"API provider returned HTTP {status}"
         raise EwayBillError(msg, data.get("error_code") or f"HTTP_{status}", status, data, data.get("credits_remaining"))
 
     if last_network_error and not data:
-        raise EwayBillError(f"Network error contacting gstinapi.in: {last_network_error}", "NETWORK_ERROR")
+        raise EwayBillError(f"Network error contacting API provider: {last_network_error}", "NETWORK_ERROR")
 
     return data, status
 
