@@ -101,9 +101,52 @@ def ewaybill_settings(request):
         config.gstin = gstin or None
         config.enabled = request.POST.get("enabled") == "1"
         config.test_mode = request.POST.get("test_mode") == "1"
+
+        # Provider / API configuration
+        config.provider = (request.POST.get("provider") or "gstinapi").strip() or "gstinapi"
+        config.api_base_url = (request.POST.get("api_base_url") or "https://www.gstinapi.in").strip().rstrip("/") or "https://www.gstinapi.in"
+        config.api_key_header = (request.POST.get("api_key_header") or "x-api-key").strip() or "x-api-key"
+        endpoint_defaults = {
+            "endpoint_credentials_test": "/v1/ewaybill/credentials/test",
+            "endpoint_validate": "/v1/ewaybill/validate",
+            "endpoint_generate": "/v1/ewaybill",
+            "endpoint_lookup": "/v1/ewaybill/lookup",
+            "endpoint_details": "/v1/ewaybill/details",
+            "endpoint_pdf": "/v1/ewaybill/pdf",
+            "endpoint_update_vehicle": "/v1/ewaybill/update-vehicle",
+            "endpoint_cancel": "/v1/ewaybill/cancel",
+            "endpoint_close": "/v1/ewaybill/close",
+            "endpoint_extend_validity": "/v1/ewaybill/extend-validity",
+        }
+        for _attr, _default in endpoint_defaults.items():
+            setattr(config, _attr, (request.POST.get(_attr) or _default).strip() or _default)
+
+        # Payload / transport defaults
+        config.supply_type = (request.POST.get("supply_type") or "O").strip().upper() or "O"
+        try:
+            config.sub_supply_type = int(request.POST.get("sub_supply_type") or 1)
+        except (TypeError, ValueError):
+            config.sub_supply_type = 1
+        config.doc_type = (request.POST.get("doc_type") or "INV").strip().upper() or "INV"
+        try:
+            config.transaction_type = int(request.POST.get("transaction_type") or 1)
+        except (TypeError, ValueError):
+            config.transaction_type = 1
+        config.default_item_name = (request.POST.get("default_item_name") or "Goods").strip() or "Goods"
+        config.default_include_item_list = request.POST.get("default_include_item_list") == "1"
+        config.default_from_place = (request.POST.get("default_from_place") or "").strip() or None
+        config.default_to_place = (request.POST.get("default_to_place") or "").strip() or None
+        try:
+            config.default_distance_km = int(request.POST.get("default_distance_km") or 0)
+        except (TypeError, ValueError):
+            config.default_distance_km = 0
+        config.default_vehicle_no = (request.POST.get("default_vehicle_no") or "").strip() or None
+        config.default_transporter_id = (request.POST.get("default_transporter_id") or "").strip() or None
+        config.default_transporter_name = (request.POST.get("default_transporter_name") or "").strip() or None
         config.default_transport_mode = request.POST.get("default_transport_mode") or "1"
         config.default_vehicle_type = request.POST.get("default_vehicle_type") or "R"
         config.default_qty_unit = (request.POST.get("default_qty_unit") or "KGS").strip().upper() or "KGS"
+        config.default_pdf_print_type = "regular" if request.POST.get("default_pdf_print_type") == "regular" else "detailed"
 
         username = (request.POST.get("portal_username") or "").strip()
         password = request.POST.get("portal_password") or ""
@@ -244,7 +287,7 @@ def ewaybill_generate(request, invoice_number):
 
         payload = None
         try:
-            payload = build_eway_payload(invoice, items, company, party, values)
+            payload = build_eway_payload(invoice, items, company, party, values, config)
         except ValueError as exc:
             error_message = str(exc)
 
@@ -435,7 +478,7 @@ def ewaybill_pdf(request, ewaybill_no):
         messages.error(request, f"E-Way Bill {ewaybill_no} not found.")
         return redirect("ewaybill_list")
     config = _get_config()
-    print_type = request.GET.get("print_type") or "detailed"
+    print_type = request.GET.get("print_type") or getattr(config, "default_pdf_print_type", "detailed") or "detailed"
     if print_type not in ("detailed", "regular"):
         print_type = "detailed"
     req_body = {"ewaybill_no": ewaybill_no, "print_type": print_type, "format": "base64"}

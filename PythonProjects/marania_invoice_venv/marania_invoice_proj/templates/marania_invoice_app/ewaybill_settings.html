@@ -10,9 +10,9 @@
   </div>
 
   <div class="alert alert-secondary py-2" style="font-size:0.85rem;">
-    <strong>gstinapi.in</strong> requires:
+    <strong>GSP / API provider</strong> configuration:
     <ul class="mb-0">
-      <li><strong>API Key</strong> (from gstinapi.in dashboard; sent as <code>x-api-key</code>). Can also be set via environment variable <code>GSTINAPI_API_KEY</code>.</li>
+      <li><strong>API Key</strong> (from GSP dashboard; sent as <code>x-api-key</code>). Can also be set via environment variable <code>GSTINAPI_API_KEY</code>.</li>
       <li><strong>E-Way Bill portal API credentials</strong> per GSTIN (<code>gstin_username</code> / <code>password</code>) created on the e-way bill portal via <em>Registration → For GSP</em>. These are not your normal portal login.</li>
       <li>Portal credentials and saved API key are encrypted at rest using <code>EWAYBILL_ENCRYPTION_KEY</code> (recommended) or a key derived from Django SECRET_KEY.</li>
     </ul>
@@ -89,10 +89,134 @@
                   <option value="O" {% if config.default_vehicle_type == 'O' %}selected{% endif %}>Over Dimensional</option>
                 </select>
               </div>
-              <div class="col-12">
-                <input type="text" name="default_qty_unit" class="form-control form-control-sm" value="{{ config.default_qty_unit|default:'KGS' }}" placeholder="Default quantity unit (e.g. KGS, NOS)">
-              </div>
             </div>
+          </div>
+        </div>
+
+        <hr>
+        <h5 class="mb-2">Provider &amp; API Configuration</h5>
+        <div class="row g-3 mb-3">
+          <div class="col-md-3">
+            <label class="form-label fw-semibold">Provider</label>
+            <input type="text" name="provider" class="form-control" value="{{ config.provider|default:'gstinapi' }}" placeholder="e.g. gstinapi">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">API Base URL</label>
+            <input type="text" name="api_base_url" class="form-control" value="{{ config.api_base_url|default:'https://www.gstinapi.in' }}">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label fw-semibold">API Key Header</label>
+            <input type="text" name="api_key_header" class="form-control" value="{{ config.api_key_header|default:'x-api-key' }}">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label fw-semibold">Default PDF Print Type</label>
+            <select name="default_pdf_print_type" class="form-select">
+              <option value="detailed" {% if config.default_pdf_print_type != 'regular' %}selected{% endif %}>Detailed</option>
+              <option value="regular" {% if config.default_pdf_print_type == 'regular' %}selected{% endif %}>Regular</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Endpoint: Test Credentials</label>
+            <input type="text" name="endpoint_credentials_test" class="form-control form-control-sm" value="{{ config.endpoint_credentials_test|default:'/v1/ewaybill/credentials/test' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Endpoint: Validate Payload</label>
+            <input type="text" name="endpoint_validate" class="form-control form-control-sm" value="{{ config.endpoint_validate|default:'/v1/ewaybill/validate' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Endpoint: Generate</label>
+            <input type="text" name="endpoint_generate" class="form-control form-control-sm" value="{{ config.endpoint_generate|default:'/v1/ewaybill' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Endpoint: Lookup by Document</label>
+            <input type="text" name="endpoint_lookup" class="form-control form-control-sm" value="{{ config.endpoint_lookup|default:'/v1/ewaybill/lookup' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Endpoint: Details</label>
+            <input type="text" name="endpoint_details" class="form-control form-control-sm" value="{{ config.endpoint_details|default:'/v1/ewaybill/details' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Endpoint: PDF</label>
+            <input type="text" name="endpoint_pdf" class="form-control form-control-sm" value="{{ config.endpoint_pdf|default:'/v1/ewaybill/pdf' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Endpoint: Update Vehicle</label>
+            <input type="text" name="endpoint_update_vehicle" class="form-control form-control-sm" value="{{ config.endpoint_update_vehicle|default:'/v1/ewaybill/update-vehicle' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Endpoint: Cancel</label>
+            <input type="text" name="endpoint_cancel" class="form-control form-control-sm" value="{{ config.endpoint_cancel|default:'/v1/ewaybill/cancel' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Endpoint: Close</label>
+            <input type="text" name="endpoint_close" class="form-control form-control-sm" value="{{ config.endpoint_close|default:'/v1/ewaybill/close' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Endpoint: Extend Validity</label>
+            <input type="text" name="endpoint_extend_validity" class="form-control form-control-sm" value="{{ config.endpoint_extend_validity|default:'/v1/ewaybill/extend-validity' }}">
+          </div>
+        </div>
+
+        <hr>
+        <h5 class="mb-2">E-Way Bill Payload Defaults</h5>
+        <div class="row g-3 mb-3">
+          <div class="col-md-2">
+            <label class="form-label">Supply Type</label>
+            <input type="text" name="supply_type" class="form-control form-control-sm" value="{{ config.supply_type|default:'O' }}" maxlength="2">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Sub Supply Type</label>
+            <input type="number" name="sub_supply_type" class="form-control form-control-sm" value="{{ config.sub_supply_type|default:1 }}">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Document Type</label>
+            <input type="text" name="doc_type" class="form-control form-control-sm" value="{{ config.doc_type|default:'INV' }}" maxlength="10">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Transaction Type</label>
+            <input type="number" name="transaction_type" class="form-control form-control-sm" value="{{ config.transaction_type|default:1 }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Default Item Name (consolidated mode)</label>
+            <input type="text" name="default_item_name" class="form-control form-control-sm" value="{{ config.default_item_name|default:'Goods' }}">
+          </div>
+
+          <div class="col-md-3">
+            <label class="form-label">Default From Place</label>
+            <input type="text" name="default_from_place" class="form-control form-control-sm" value="{{ config.default_from_place|default:'' }}" placeholder="falls back to company state">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">Default To Place</label>
+            <input type="text" name="default_to_place" class="form-control form-control-sm" value="{{ config.default_to_place|default:'' }}" placeholder="falls back to invoice destination">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Default Distance (KM)</label>
+            <input type="number" name="default_distance_km" class="form-control form-control-sm" value="{{ config.default_distance_km|default:0 }}" min="0" max="4000">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Default Vehicle No</label>
+            <input type="text" name="default_vehicle_no" class="form-control form-control-sm" value="{{ config.default_vehicle_no|default:'' }}">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Default Qty Unit</label>
+            <input type="text" name="default_qty_unit" class="form-control form-control-sm" value="{{ config.default_qty_unit|default:'KGS' }}">
+          </div>
+
+          <div class="col-md-3">
+            <label class="form-label">Default Transporter ID / GSTIN</label>
+            <input type="text" name="default_transporter_id" class="form-control form-control-sm" value="{{ config.default_transporter_id|default:'' }}">
+          </div>
+          <div class="col-md-5">
+            <label class="form-label">Default Transporter Name</label>
+            <input type="text" name="default_transporter_name" class="form-control form-control-sm" value="{{ config.default_transporter_name|default:'' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label d-block">Item List Default</label>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="default_include_item_list" value="1" id="default_include_item_list" {% if config.default_include_item_list %}checked{% endif %}>
+              <label class="form-check-label" for="default_include_item_list">Include individual item list by default</label>
+            </div>
+            <div class="form-text">Unchecked: consolidated HSN summary is the default.</div>
           </div>
         </div>
 

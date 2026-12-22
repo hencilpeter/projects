@@ -41,7 +41,7 @@ def _state_from_gstin(gstin):
     return None
 
 
-def build_eway_payload(invoice, items, company, party, data):
+def build_eway_payload(invoice, items, company, party, data, config=None):
     """Return a NIC-style e-way bill payload dict.
 
     ``data`` contains editable transport inputs from the Generate form.
@@ -156,7 +156,7 @@ def build_eway_payload(invoice, items, company, party, data):
             hsn_value = int(key) if key else ""
             item_list.append({
                 "itemNo": item_no,
-                "productName": "Goods",
+                "productName": (getattr(config, "default_item_name", None) or "Goods"),
                 "productDesc": "",
                 "hsnCode": hsn_value,
                 "quantity": round(g["qty"], 2),
@@ -180,10 +180,21 @@ def build_eway_payload(invoice, items, company, party, data):
     igst = _float(invoice.igst_amount)
     gross = _float(invoice.gross_total) or float(round(_dec(subtotal) + _dec(cgst) + _dec(sgst) + _dec(igst), 2))
 
+    supply_type = str(getattr(config, "supply_type", "O") or "O").strip() or "O"
+    try:
+        sub_supply_type = int(getattr(config, "sub_supply_type", 1) or 1)
+    except (TypeError, ValueError):
+        sub_supply_type = 1
+    doc_type = str(getattr(config, "doc_type", "INV") or "INV").strip() or "INV"
+    try:
+        transaction_type = int(getattr(config, "transaction_type", 1) or 1)
+    except (TypeError, ValueError):
+        transaction_type = 1
+
     payload = {
-        "supplyType": "O",
-        "subSupplyType": 1,
-        "docType": "INV",
+        "supplyType": supply_type,
+        "subSupplyType": sub_supply_type,
+        "docType": doc_type,
         "docNo": str(invoice.invoice_number),
         "docDate": invoice.invoice_date.strftime("%d/%m/%Y"),
         "fromGstin": from_gstin,
@@ -200,7 +211,7 @@ def build_eway_payload(invoice, items, company, party, data):
         "toPlace": to_place[:50],
         "toPincode": int(to_pincode),
         "toStateCode": to_state,
-        "transactionType": 1,
+        "transactionType": transaction_type,
         "transMode": trans_mode,
         "transDistance": distance,
         "vehicleNo": vehicle_no,
@@ -246,16 +257,20 @@ def default_form_values(invoice, company, party, config):
         "from_gstin": getattr(company, "company_gst", "") or "",
         "from_pincode": from_pin or "",
         "from_state_code": from_state or "",
-        "from_place": getattr(company, "company_state", "") or "",
+        "from_place": getattr(config, "default_from_place", "") or getattr(company, "company_state", "") or "",
         "to_pincode": to_pin or "",
         "to_state_code": to_state or "",
-        "to_place": (invoice.destination if invoice else "") or (invoice.ship_to_customer_name if invoice else "") or "",
-        "distance_km": getattr(invoice, "transport_distance_km", 0) or getattr(party, "distance_km", 0) or 0,
+        "to_place": ((invoice.destination if invoice else "")
+                     or (invoice.ship_to_customer_name if invoice else "")
+                     or getattr(config, "default_to_place", "") or ""),
+        "distance_km": (getattr(invoice, "transport_distance_km", 0)
+                        or getattr(party, "distance_km", 0)
+                        or getattr(config, "default_distance_km", 0) or 0),
         "trans_mode": getattr(invoice, "transport_mode", "") or getattr(config, "default_transport_mode", "1") or "1",
-        "vehicle_no": getattr(invoice, "vehicle_name_number", "") or "",
+        "vehicle_no": getattr(invoice, "vehicle_name_number", "") or getattr(config, "default_vehicle_no", "") or "",
         "vehicle_type": getattr(invoice, "vehicle_type", "") or getattr(config, "default_vehicle_type", "R") or "R",
-        "transporter_id": getattr(invoice, "transporter_gst", "") or "",
-        "transporter_name": getattr(invoice, "dispatched_through", "") or "",
+        "transporter_id": getattr(invoice, "transporter_gst", "") or getattr(config, "default_transporter_id", "") or "",
+        "transporter_name": getattr(invoice, "dispatched_through", "") or getattr(config, "default_transporter_name", "") or "",
         "qty_unit": getattr(config, "default_qty_unit", "KGS") or "KGS",
-        "include_item_list": False,
+        "include_item_list": bool(getattr(config, "default_include_item_list", False)),
     }
