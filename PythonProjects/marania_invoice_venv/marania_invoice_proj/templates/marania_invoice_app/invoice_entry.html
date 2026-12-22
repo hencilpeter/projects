@@ -39,7 +39,7 @@
 
 /* actions column */
 .col-actions {
-    width: 170px;
+    width: 230px;
     text-align: center;
     white-space: nowrap;
 }
@@ -373,6 +373,11 @@
                  <a href="{% url 'invoice_pdf' invoice.invoice_number %}" 
                     class="btn btn-sm btn-success d-inline-flex align-items-center">
                     <i class="bi bi-file-earmark-pdf me-1"></i> PDF
+                  </a>
+
+                 <a href="{% url 'ewaybill_generate' invoice.invoice_number %}"
+                    class="btn btn-sm btn-outline-info d-inline-flex align-items-center" title="E-Way Bill">
+                    <i class="bi bi-truck me-1"></i> E-Way
                   </a>
 
                     <a href="javascript:void(0);" 

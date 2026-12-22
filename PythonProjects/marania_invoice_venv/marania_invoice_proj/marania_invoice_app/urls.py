@@ -1,5 +1,5 @@
 
-from django.urls import path
+from django.urls import path, include
 from django.contrib.auth import views as django_auth_views
 from . import views
 from . import auth_views
@@ -195,6 +195,9 @@ path('analytics/pwa/load/<int:pk>/', views.load_pwa_view, name='load_pwa'),
 # Reports
 path('reports/outstanding-payment-list', views.outstanding_payment_list_view, name='outstanding_payment_list'),
 path('reports/customer-statement', views.customer_statement_view, name='customer_statement'),
+
+# E-Way Bill module (gstinapi.in)
+path('eway-bills/', include('marania_invoice_app.ewaybill.urls')),
 
 # excel 
 path('sheets/salesview', views.sheet_sales_view, name="sheet_sales_view"),

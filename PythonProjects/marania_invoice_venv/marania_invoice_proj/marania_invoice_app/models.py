@@ -28,6 +28,7 @@ class Parties(models.Model):
     code = models.CharField(max_length=50, unique=True, primary_key=True)
     name = models.CharField(max_length=255)
     gst = models.CharField(max_length=20, blank=True, null=True)
+    pincode = models.CharField(max_length=10, blank=True, null=True)
     phone = models.CharField(max_length=50, blank=True, null=True)
     email = models.EmailField(blank=True, null=True)
     address_bill_to = models.TextField(blank=True, null=True)
@@ -207,6 +208,7 @@ class CompanySettings(models.Model):
     company_title = models.CharField(max_length=255)
     company_address = models.TextField()
     company_gst = models.CharField(max_length=50, blank=True, null=True)
+    company_pincode = models.CharField(max_length=10, blank=True, null=True)
     company_state = models.CharField(max_length=50, blank=True, null=True)
     company_state_code = models.CharField(max_length=50, blank=True, null=True)
 
@@ -355,6 +357,11 @@ class Invoice(models.Model):
     destination = models.CharField(max_length=200, null=True, blank=True)
     vehicle_name_number = models.CharField(max_length=100, null=True, blank=True)
     transporter_gst = models.CharField(max_length=100, null=True, blank=True)
+    from_pincode = models.CharField(max_length=10, null=True, blank=True)
+    to_pincode = models.CharField(max_length=10, null=True, blank=True)
+    transport_distance_km = models.IntegerField(null=True, blank=True, default=0)
+    transport_mode = models.CharField(max_length=2, null=True, blank=True, default='1')
+    vehicle_type = models.CharField(max_length=2, null=True, blank=True, default='R')
     
     quantity_total  = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True, default=Decimal('0.00'))
     subtotal = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
@@ -1351,3 +1358,101 @@ class AuditLog(models.Model):
         ordering = ["-created_at"]
         verbose_name = "Audit Log"
         verbose_name_plural = "Audit Logs"
+
+
+
+# ============================================================
+# E-Way Bill Module (gstinapi.in integration)
+# ============================================================
+
+class EwayBillConfig(models.Model):
+    """Separate configuration/credentials for the E-Way Bill module.
+
+    Secrets are stored encrypted (see ewaybill/crypto.py). The API key may
+    alternatively come from the GSTINAPI_API_KEY environment variable.
+    """
+    MODE_CHOICES = [
+        ('1', 'Road'), ('2', 'Rail'), ('3', 'Air'), ('4', 'Ship'),
+        ('5', 'In Transit'), ('6', 'Metro Rail'),
+    ]
+    VEHICLE_TYPE_CHOICES = [('R', 'Regular'), ('O', 'Over Dimensional Cargo')]
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    enabled = models.BooleanField(default=False)
+    test_mode = models.BooleanField(default=True)
+    gstin = models.CharField(max_length=15, blank=True, null=True)
+    portal_username_enc = models.TextField(blank=True, null=True)
+    portal_password_enc = models.TextField(blank=True, null=True)
+    api_key_enc = models.TextField(blank=True, null=True)
+    default_transport_mode = models.CharField(max_length=2, choices=MODE_CHOICES, default='1')
+    default_vehicle_type = models.CharField(max_length=2, choices=VEHICLE_TYPE_CHOICES, default='R')
+    default_qty_unit = models.CharField(max_length=10, default='KGS')
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.CharField(max_length=150, blank=True, null=True)
+
+    def __str__(self):
+        return f"E-Way Bill Config ({self.gstin or 'not configured'})"
+
+
+class EwayBill(models.Model):
+    STATUS_CHOICES = [
+        ('Generated', 'Generated'),
+        ('Cancelled', 'Cancelled'),
+        ('Closed', 'Closed'),
+        ('Expired', 'Expired'),
+        ('Failed', 'Failed'),
+    ]
+    invoice_number = models.CharField(max_length=50, db_index=True)
+    ewaybill_no = models.CharField(max_length=20, unique=True, null=True, blank=True)
+    ewaybill_date = models.CharField(max_length=50, blank=True, null=True)
+    valid_upto = models.CharField(max_length=50, blank=True, null=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='Generated')
+    is_test_mode = models.BooleanField(default=True)
+    doc_type = models.CharField(max_length=10, default='INV')
+    doc_no = models.CharField(max_length=50, blank=True, null=True)
+    doc_date = models.CharField(max_length=20, blank=True, null=True)
+    gstin = models.CharField(max_length=15, blank=True, null=True)
+    from_pincode = models.CharField(max_length=10, blank=True, null=True)
+    to_pincode = models.CharField(max_length=10, blank=True, null=True)
+    distance_km = models.IntegerField(null=True, blank=True)
+    trans_mode = models.CharField(max_length=2, blank=True, null=True)
+    vehicle_no = models.CharField(max_length=30, blank=True, null=True)
+    vehicle_type = models.CharField(max_length=2, blank=True, null=True)
+    transporter_id = models.CharField(max_length=20, blank=True, null=True)
+    transporter_name = models.CharField(max_length=150, blank=True, null=True)
+    qty_unit = models.CharField(max_length=10, blank=True, null=True)
+    include_item_list = models.BooleanField(default=False)
+    payload_json = models.TextField(blank=True, null=True)
+    response_json = models.TextField(blank=True, null=True)
+    last_error_code = models.CharField(max_length=100, blank=True, null=True)
+    last_error_message = models.TextField(blank=True, null=True)
+    created_by = models.CharField(max_length=150, blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.invoice_number} - {self.ewaybill_no or self.status}"
+
+
+class EwayBillLog(models.Model):
+    action = models.CharField(max_length=40)
+    invoice_number = models.CharField(max_length=50, blank=True, null=True)
+    ewaybill_no = models.CharField(max_length=20, blank=True, null=True)
+    success = models.BooleanField(default=False)
+    status_code = models.IntegerField(null=True, blank=True)
+    error_code = models.CharField(max_length=100, blank=True, null=True)
+    message = models.TextField(blank=True, null=True)
+    credits_remaining = models.IntegerField(null=True, blank=True)
+    request_json = models.TextField(blank=True, null=True)
+    response_json = models.TextField(blank=True, null=True)
+    user = models.CharField(max_length=150, blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.action} - {self.success} - {self.created_at:%Y-%m-%d %H:%M}"

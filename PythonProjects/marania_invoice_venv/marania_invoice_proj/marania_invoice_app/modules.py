@@ -69,6 +69,7 @@ MODULE_REGISTRY = [
             "/opening-balances",
             "/expenses",
             "/settlement-invoices",
+            "/eway-bills",
         ],
         "sort_order": 4,
         "is_active": True,

@@ -1,0 +1,261 @@
+"""Build NIC E-Way Bill payload from Marania Invoice data."""
+import re
+from decimal import Decimal, InvalidOperation
+
+
+def _dec(value):
+    try:
+        return Decimal(str(value or 0))
+    except (InvalidOperation, TypeError, ValueError):
+        return Decimal("0")
+
+
+def _float(value, places=2):
+    return float(round(_dec(value), places))
+
+
+def extract_pincode(address):
+    if not address:
+        return ""
+    matches = re.findall(r"\b([1-9][0-9]{5})\b", str(address))
+    return matches[-1] if matches else ""
+
+
+def clean_gstin(value):
+    return re.sub(r"[^0-9A-Za-z]", "", str(value or "")).upper()
+
+
+def clean_vehicle_no(value):
+    return re.sub(r"[^0-9A-Za-z]", "", str(value or "")).upper()
+
+
+def _flatten_addr(address, limit=120):
+    text = " ".join(str(address or "").replace("\r", " ").replace("\n", " ").split())
+    return text[:limit]
+
+
+def _state_from_gstin(gstin):
+    g = clean_gstin(gstin)
+    if len(g) >= 2 and g[:2].isdigit():
+        return int(g[:2])
+    return None
+
+
+def build_eway_payload(invoice, items, company, party, data):
+    """Return a NIC-style e-way bill payload dict.
+
+    ``data`` contains editable transport inputs from the Generate form.
+    Raises ValueError with a user-friendly message if mandatory data is missing.
+    """
+    errors = []
+
+    from_gstin = clean_gstin(data.get("from_gstin") or getattr(company, "company_gst", "") or "")
+    if len(from_gstin) != 15:
+        errors.append("Company GSTIN is missing/invalid (configure it in Company Settings).")
+
+    to_gstin_raw = clean_gstin(invoice.customer_gst or (party.gst if party else "") or "")
+    to_gstin = to_gstin_raw if to_gstin_raw else "URP"
+    if to_gstin != "URP" and len(to_gstin) != 15:
+        errors.append("Customer GSTIN format is invalid (15 characters expected, or leave blank for URP).")
+
+    from_pincode = re.sub(r"\D", "", str(data.get("from_pincode") or ""))
+    to_pincode = re.sub(r"\D", "", str(data.get("to_pincode") or ""))
+    if len(from_pincode) != 6:
+        errors.append("From PIN code must be 6 digits.")
+    if len(to_pincode) != 6:
+        errors.append("To PIN code must be 6 digits.")
+
+    try:
+        from_state = int(str(data.get("from_state_code") or "").strip())
+    except (TypeError, ValueError):
+        from_state = _state_from_gstin(from_gstin)
+    try:
+        to_state = int(str(data.get("to_state_code") or "").strip())
+    except (TypeError, ValueError):
+        to_state = _state_from_gstin(to_gstin) if to_gstin != "URP" else from_state
+    if not from_state:
+        errors.append("From State Code is required (numeric GST state code).")
+    if not to_state:
+        errors.append("To State Code is required (numeric GST state code).")
+
+    try:
+        distance = int(float(str(data.get("distance_km") or "0").strip()))
+    except (TypeError, ValueError):
+        distance = 0
+    if distance <= 0 or distance > 4000:
+        errors.append("Transport distance must be between 1 and 4000 km.")
+
+    if not invoice.invoice_date:
+        errors.append("Invoice date is missing.")
+
+    if not items:
+        errors.append("Invoice has no items to include in the E-Way Bill.")
+
+    if errors:
+        raise ValueError(" ".join(errors))
+
+    trans_mode = str(data.get("trans_mode") or "1")
+    vehicle_no = clean_vehicle_no(data.get("vehicle_no") or "")
+    vehicle_type = str(data.get("vehicle_type") or "R")
+    transporter_id = clean_gstin(data.get("transporter_id") or "")
+    transporter_name = (data.get("transporter_name") or "").strip()
+    qty_unit = (data.get("qty_unit") or "KGS").strip().upper() or "KGS"
+    include_items = str(data.get("include_item_list") or "").strip().lower() in ("1", "true", "on", "yes")
+
+    intra_state = (from_state == to_state) or (_dec(invoice.igst_amount) <= 0 and (_dec(invoice.cgst_amount) > 0 or _dec(invoice.sgst_amount) > 0))
+
+    item_list = []
+    if include_items:
+        item_no = 1
+        for item in items:
+            qty = _float(item.item_quantity, 2)
+            taxable = float(round(_dec(item.item_price) * _dec(item.item_quantity), 2))
+            if taxable <= 0:
+                taxable = float(round(max(_dec(getattr(item, "item_total_with_gst", 0)) - _dec(getattr(item, "item_gst_amount", 0)), Decimal("0")), 2))
+            gst_amt = _float(getattr(item, "item_gst_amount", 0), 2)
+            rate = round((gst_amt / taxable) * 100, 2) if taxable > 0 else 0.0
+            hsn_raw = re.sub(r"\D", "", str(item.item_hsn_code or ""))
+            hsn_value = int(hsn_raw) if hsn_raw else ""
+            description = item.item_description or item.item_spec or "Goods"
+            detail = " ".join(x for x in [item.item_spec, item.item_colour, item.item_mesh_size, item.item_mesh_depth] if x)
+            item_list.append({
+                "itemNo": item_no,
+                "productName": str(description)[:100],
+                "productDesc": str(detail)[:300] if detail else str(description)[:300],
+                "hsnCode": hsn_value,
+                "quantity": qty,
+                "qtyUnit": qty_unit,
+                "taxableAmount": taxable,
+                "cgstRate": round(rate / 2, 2) if intra_state else 0,
+                "sgstRate": round(rate / 2, 2) if intra_state else 0,
+                "igstRate": 0 if intra_state else rate,
+                "cessRate": 0,
+            })
+            item_no += 1
+    else:
+        # Consolidated view (default): keep item descriptions out; group by HSN code.
+        grouped = {}
+        for item in items:
+            hsn_raw = re.sub(r"\D", "", str(item.item_hsn_code or ""))
+            key = hsn_raw
+            qty = _float(item.item_quantity, 2)
+            taxable = float(round(_dec(item.item_price) * _dec(item.item_quantity), 2))
+            if taxable <= 0:
+                taxable = float(round(max(_dec(getattr(item, "item_total_with_gst", 0)) - _dec(getattr(item, "item_gst_amount", 0)), Decimal("0")), 2))
+            gst_amt = _float(getattr(item, "item_gst_amount", 0), 2)
+            if key not in grouped:
+                grouped[key] = {"qty": 0.0, "taxable": 0.0, "gst": 0.0}
+            grouped[key]["qty"] += qty
+            grouped[key]["taxable"] += taxable
+            grouped[key]["gst"] += gst_amt
+        item_no = 1
+        for key, g in grouped.items():
+            taxable = round(g["taxable"], 2)
+            gst_total = round(g["gst"], 2)
+            rate = round((gst_total / taxable) * 100, 2) if taxable > 0 else 0.0
+            hsn_value = int(key) if key else ""
+            item_list.append({
+                "itemNo": item_no,
+                "productName": "Goods",
+                "productDesc": "",
+                "hsnCode": hsn_value,
+                "quantity": round(g["qty"], 2),
+                "qtyUnit": qty_unit,
+                "taxableAmount": taxable,
+                "cgstRate": round(rate / 2, 2) if intra_state else 0,
+                "sgstRate": round(rate / 2, 2) if intra_state else 0,
+                "igstRate": 0 if intra_state else rate,
+                "cessRate": 0,
+            })
+            item_no += 1
+
+    from_addr = _flatten_addr(getattr(company, "company_address", ""))
+    to_addr = _flatten_addr(invoice.customer_address or (party.address_bill_to if party else "") or "")
+    from_place = (data.get("from_place") or getattr(company, "company_state", "") or "Origin").strip()
+    to_place = (data.get("to_place") or invoice.destination or invoice.ship_to_customer_name or (party.name if party else "") or "Destination").strip()
+
+    subtotal = _float(invoice.subtotal)
+    cgst = _float(invoice.cgst_amount)
+    sgst = _float(invoice.sgst_amount)
+    igst = _float(invoice.igst_amount)
+    gross = _float(invoice.gross_total) or float(round(_dec(subtotal) + _dec(cgst) + _dec(sgst) + _dec(igst), 2))
+
+    payload = {
+        "supplyType": "O",
+        "subSupplyType": 1,
+        "docType": "INV",
+        "docNo": str(invoice.invoice_number),
+        "docDate": invoice.invoice_date.strftime("%d/%m/%Y"),
+        "fromGstin": from_gstin,
+        "fromTrdName": (getattr(company, "company_title", "") or "")[:100],
+        "fromAddr1": from_addr,
+        "fromAddr2": "",
+        "fromPlace": from_place[:50],
+        "fromPincode": int(from_pincode),
+        "fromStateCode": from_state,
+        "toGstin": to_gstin,
+        "toTrdName": (invoice.customer_name or (party.name if party else "") or "")[:100],
+        "toAddr1": to_addr,
+        "toAddr2": "",
+        "toPlace": to_place[:50],
+        "toPincode": int(to_pincode),
+        "toStateCode": to_state,
+        "transactionType": 1,
+        "transMode": trans_mode,
+        "transDistance": distance,
+        "vehicleNo": vehicle_no,
+        "vehicleType": vehicle_type,
+        "transporterId": transporter_id,
+        "transporterName": transporter_name[:100],
+        "totalValue": subtotal,
+        "cgstValue": cgst,
+        "sgstValue": sgst,
+        "igstValue": igst,
+        "cessValue": 0,
+        "totInvValue": gross,
+        "itemList": item_list,
+    }
+    # NIC expects vehicleNo/transporter fields only when relevant; blank strings are acceptable for validate
+    return payload
+
+
+def default_form_values(invoice, company, party, config):
+    """Compute sensible defaults for the Generate E-Way Bill form."""
+    from_pin = ""
+    if invoice and getattr(invoice, "from_pincode", ""):
+        from_pin = invoice.from_pincode
+    if not from_pin and company:
+        from_pin = getattr(company, "company_pincode", "") or extract_pincode(getattr(company, "company_address", ""))
+    to_pin = ""
+    if invoice and getattr(invoice, "to_pincode", ""):
+        to_pin = invoice.to_pincode
+    if not to_pin and party:
+        to_pin = getattr(party, "pincode", "") or extract_pincode(getattr(party, "address_bill_to", ""))
+    if not to_pin and invoice:
+        to_pin = extract_pincode(invoice.customer_address)
+
+    from_state = ""
+    if company:
+        from_state = getattr(company, "company_state_code", "") or ""
+    if not from_state and company:
+        sc = _state_from_gstin(getattr(company, "company_gst", ""))
+        from_state = sc or ""
+    to_state = _state_from_gstin(invoice.customer_gst if invoice else "") or from_state
+
+    return {
+        "from_gstin": getattr(company, "company_gst", "") or "",
+        "from_pincode": from_pin or "",
+        "from_state_code": from_state or "",
+        "from_place": getattr(company, "company_state", "") or "",
+        "to_pincode": to_pin or "",
+        "to_state_code": to_state or "",
+        "to_place": (invoice.destination if invoice else "") or (invoice.ship_to_customer_name if invoice else "") or "",
+        "distance_km": getattr(invoice, "transport_distance_km", 0) or 0,
+        "trans_mode": getattr(invoice, "transport_mode", "") or getattr(config, "default_transport_mode", "1") or "1",
+        "vehicle_no": getattr(invoice, "vehicle_name_number", "") or "",
+        "vehicle_type": getattr(invoice, "vehicle_type", "") or getattr(config, "default_vehicle_type", "R") or "R",
+        "transporter_id": getattr(invoice, "transporter_gst", "") or "",
+        "transporter_name": getattr(invoice, "dispatched_through", "") or "",
+        "qty_unit": getattr(config, "default_qty_unit", "KGS") or "KGS",
+        "include_item_list": False,
+    }

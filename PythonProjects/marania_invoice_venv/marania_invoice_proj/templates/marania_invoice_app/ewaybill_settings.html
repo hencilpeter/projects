@@ -1,0 +1,149 @@
+{% extends "partials/base.html" %}
+
+{% block title %}E-Way Bill Settings{% endblock %}
+
+{% block main %}
+<main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+  <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+    <h1 class="h2">E-Way Bill Settings</h1>
+    <a href="{% url 'ewaybill_list' %}" class="btn btn-outline-secondary btn-sm">← E-Way Bills</a>
+  </div>
+
+  <div class="alert alert-secondary py-2" style="font-size:0.85rem;">
+    <strong>gstinapi.in</strong> requires:
+    <ul class="mb-0">
+      <li><strong>API Key</strong> (from gstinapi.in dashboard; sent as <code>x-api-key</code>). Can also be set via environment variable <code>GSTINAPI_API_KEY</code>.</li>
+      <li><strong>E-Way Bill portal API credentials</strong> per GSTIN (<code>gstin_username</code> / <code>password</code>) created on the e-way bill portal via <em>Registration → For GSP</em>. These are not your normal portal login.</li>
+      <li>Portal credentials and saved API key are encrypted at rest using <code>EWAYBILL_ENCRYPTION_KEY</code> (recommended) or a key derived from Django SECRET_KEY.</li>
+    </ul>
+  </div>
+
+  <div class="card shadow-sm mb-3">
+    <div class="card-body">
+      <form method="POST" autocomplete="off">
+        {% csrf_token %}
+
+        <div class="row g-3">
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Filing GSTIN</label>
+            <input type="text" name="gstin" class="form-control" maxlength="15" value="{{ config.gstin|default:'' }}" placeholder="15-character company GSTIN">
+            <div class="form-text">Must match the GSTIN whose portal API user is used.</div>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Module Status</label>
+            <div class="form-check mt-1">
+              <input class="form-check-input" type="checkbox" name="enabled" value="1" id="enabled" {% if config.enabled %}checked{% endif %}>
+              <label class="form-check-label" for="enabled">Enable E-Way Bill generation</label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="test_mode" value="1" id="test_mode" {% if config.test_mode %}checked{% endif %}>
+              <label class="form-check-label" for="test_mode">Test mode (nothing is filed on portal)</label>
+            </div>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">API Key (gstinapi.in)</label>
+            <input type="password" name="api_key" class="form-control" value="" placeholder="{% if has_api_key_saved %}•••••••• saved{% else %}gak_...{% endif %}" autocomplete="new-password">
+            <div class="form-text">
+              {% if env_api_key_present %}Environment variable <code>GSTINAPI_API_KEY</code> is set and will be used.{% elif has_api_key_saved %}API key is saved (encrypted). Leave blank to keep it.{% else %}No API key configured.{% endif %}
+            </div>
+            {% if has_api_key_saved %}
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="clear_api_key" value="1" id="clear_api_key">
+              <label class="form-check-label text-danger" for="clear_api_key">Clear saved API key</label>
+            </div>
+            {% endif %}
+          </div>
+
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Portal API Username</label>
+            <input type="text" name="portal_username" class="form-control" value="" placeholder="{% if has_portal_username %}{{ masked_portal_username }} (saved){% else %}E-Way Bill portal API username{% endif %}" autocomplete="off">
+            <div class="form-text">Leave blank to keep the saved username.</div>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Portal API Password</label>
+            <input type="password" name="portal_password" class="form-control" value="" placeholder="{% if has_portal_password %}•••••••• saved{% else %}E-Way Bill portal API password{% endif %}" autocomplete="new-password">
+            <div class="form-text">Leave blank to keep the saved password.</div>
+            {% if has_portal_password %}
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="clear_portal_password" value="1" id="clear_portal_password">
+              <label class="form-check-label text-danger" for="clear_portal_password">Clear saved password</label>
+            </div>
+            {% endif %}
+          </div>
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Defaults for new E-Way Bills</label>
+            <div class="row g-2">
+              <div class="col-6">
+                <select name="default_transport_mode" class="form-select form-select-sm">
+                  <option value="1" {% if config.default_transport_mode == '1' %}selected{% endif %}>Road</option>
+                  <option value="2" {% if config.default_transport_mode == '2' %}selected{% endif %}>Rail</option>
+                  <option value="3" {% if config.default_transport_mode == '3' %}selected{% endif %}>Air</option>
+                  <option value="4" {% if config.default_transport_mode == '4' %}selected{% endif %}>Ship</option>
+                  <option value="5" {% if config.default_transport_mode == '5' %}selected{% endif %}>In Transit</option>
+                  <option value="6" {% if config.default_transport_mode == '6' %}selected{% endif %}>Metro Rail</option>
+                </select>
+              </div>
+              <div class="col-6">
+                <select name="default_vehicle_type" class="form-select form-select-sm">
+                  <option value="R" {% if config.default_vehicle_type == 'R' %}selected{% endif %}>Regular</option>
+                  <option value="O" {% if config.default_vehicle_type == 'O' %}selected{% endif %}>Over Dimensional</option>
+                </select>
+              </div>
+              <div class="col-12">
+                <input type="text" name="default_qty_unit" class="form-control form-control-sm" value="{{ config.default_qty_unit|default:'KGS' }}" placeholder="Default quantity unit (e.g. KGS, NOS)">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <hr>
+        <div class="d-flex gap-2">
+          <button type="submit" name="action" value="save" class="btn btn-primary">
+            <i class="bi bi-save"></i> Save Settings
+          </button>
+          <button type="submit" name="action" value="test_credentials" class="btn btn-outline-success">
+            <i class="bi bi-shield-check"></i> Save &amp; Test Portal Credentials (free)
+          </button>
+        </div>
+        <div class="form-text mt-2">
+          {% if not env_encryption_key_present %}Set environment variable <code>EWAYBILL_ENCRYPTION_KEY</code> in production to protect stored credentials. {% endif %}
+          Testing portal credentials does not generate any document and costs no credits.
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="card shadow-sm">
+    <div class="card-header py-2"><strong>Recent Credential Tests</strong></div>
+    <div class="card-body p-0">
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Time</th>
+              <th>Result</th>
+              <th>Message</th>
+              <th>User</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for log in recent_logs %}
+            <tr>
+              <td>{{ log.created_at|date:"Y-m-d H:i:s" }}</td>
+              <td>
+                {% if log.success %}<span class="badge bg-success">Success</span>
+                {% else %}<span class="badge bg-danger">Failed</span>{% endif %}
+              </td>
+              <td>{{ log.message }}{% if log.error_code %} <span class="text-muted">({{ log.error_code }})</span>{% endif %}</td>
+              <td>{{ log.user }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4" class="text-muted text-center py-2">No credential tests yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
+{% endblock %}

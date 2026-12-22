@@ -1,0 +1,131 @@
+{% extends "partials/base.html" %}
+
+{% block title %}E-Way Bills{% endblock %}
+
+{% block main %}
+<main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+  <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+    <h1 class="h2">E-Way Bills</h1>
+    <div>
+      <a href="{% url 'ewaybill_settings' %}" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-gear"></i> E-Way Bill Settings
+      </a>
+    </div>
+  </div>
+
+  {% if not config.enabled %}
+  <div class="alert alert-warning py-2">
+    E-Way Bill module is currently <strong>disabled</strong>. Configure credentials and enable it in
+    <a href="{% url 'ewaybill_settings' %}" class="alert-link">E-Way Bill Settings</a>.
+  </div>
+  {% elif config.test_mode %}
+  <div class="alert alert-info py-2">
+    <strong>Test Mode is ON</strong> — calls run with <code>test_mode: true</code> (nothing is filed on the government portal).
+  </div>
+  {% endif %}
+
+  <div class="card shadow-sm mb-3">
+    <div class="card-body py-3">
+      <div class="row g-2 align-items-end">
+        <div class="col-md-6">
+          <label class="form-label mb-1">Generate E-Way Bill for Invoice</label>
+          <div class="input-group">
+            <select class="form-select" id="eway_invoice_select">
+              <option value="">-- Select Invoice --</option>
+              {% for inv in invoices %}
+              <option value="{{ inv.invoice_number }}">{{ inv.invoice_number }} — {{ inv.customer_name }} ({{ inv.invoice_date|date:"Y-m-d" }})</option>
+              {% endfor %}
+            </select>
+            <button class="btn btn-primary" type="button" onclick="openEwayGenerate()">
+              <i class="bi bi-plus-lg"></i> Open
+            </button>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <form method="get" class="row g-2 align-items-end">
+            <div class="col-md-4">
+              <label class="form-label mb-1">Status</label>
+              <select name="status" class="form-select form-select-sm">
+                <option value="">All</option>
+                <option value="Generated" {% if status_filter == 'Generated' %}selected{% endif %}>Generated</option>
+                <option value="Cancelled" {% if status_filter == 'Cancelled' %}selected{% endif %}>Cancelled</option>
+                <option value="Closed" {% if status_filter == 'Closed' %}selected{% endif %}>Closed</option>
+                <option value="Expired" {% if status_filter == 'Expired' %}selected{% endif %}>Expired</option>
+                <option value="Failed" {% if status_filter == 'Failed' %}selected{% endif %}>Failed</option>
+              </select>
+            </div>
+            <div class="col-md-5">
+              <label class="form-label mb-1">Invoice No</label>
+              <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Search invoice no...">
+            </div>
+            <div class="col-md-3">
+              <button class="btn btn-outline-primary btn-sm w-100" type="submit">Filter</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card shadow-sm">
+    <div class="card-body">
+      <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle">
+          <thead class="table-dark">
+            <tr>
+              <th>Invoice No</th>
+              <th>EWB No</th>
+              <th>EWB Date</th>
+              <th>Valid Upto</th>
+              <th>Vehicle No</th>
+              <th>Status</th>
+              <th>Created</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for ewb in ewaybills %}
+            <tr>
+              <td><strong>{{ ewb.invoice_number }}</strong></td>
+              <td>{{ ewb.ewaybill_no|default:"—" }}</td>
+              <td>{{ ewb.ewaybill_date|default:"—" }}</td>
+              <td>{{ ewb.valid_upto|default:"Not valid yet (Part-B pending)" }}</td>
+              <td>{{ ewb.vehicle_no|default:"—" }}</td>
+              <td>
+                <span class="badge
+                  {% if ewb.status == 'Generated' %}bg-success
+                  {% elif ewb.status == 'Cancelled' %}bg-danger
+                  {% elif ewb.status == 'Closed' %}bg-secondary
+                  {% elif ewb.status == 'Expired' %}bg-warning text-dark
+                  {% else %}bg-danger{% endif %}">
+                  {{ ewb.status }}
+                </span>
+                {% if ewb.is_test_mode %}<span class="badge bg-info text-dark">TEST</span>{% endif %}
+              </td>
+              <td>{{ ewb.created_at|date:"Y-m-d H:i" }}</td>
+              <td>
+                <a href="{% url 'ewaybill_detail' ewb.ewaybill_no %}" class="btn btn-sm btn-outline-primary py-0 px-2">View</a>
+                <a href="{% url 'ewaybill_pdf' ewb.ewaybill_no %}" class="btn btn-sm btn-outline-danger py-0 px-2">PDF</a>
+              </td>
+            </tr>
+            {% empty %}
+            <tr>
+              <td colspan="8" class="text-center text-muted py-3">No E-Way Bills generated yet.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+function openEwayGenerate() {
+  var sel = document.getElementById('eway_invoice_select');
+  if (!sel.value) { alert('Please select an invoice first.'); return; }
+  var base = "{% url 'ewaybill_generate' invoice_number='__INVOICE__' %}";
+  window.location.href = base.replace('__INVOICE__', encodeURIComponent(sel.value));
+}
+</script>
+{% endblock %}
