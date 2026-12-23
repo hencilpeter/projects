@@ -12,7 +12,7 @@
   <div class="alert alert-secondary py-2" style="font-size:0.85rem;">
     <strong>GSP / API provider</strong> configuration:
     <ul class="mb-0">
-      <li><strong>API Key</strong> (from your GSP dashboard; sent using the configured header <code>{{ config.api_key_header }}</code>). Can also be set via environment variable <code>GSTINAPI_API_KEY</code>.</li>
+      <li><strong>API Key</strong> (from your GSP dashboard; sent using the configured header <code>{{ config.api_key_header }}</code>). Can also be set via environment variable <code>EWAYBILL_API_KEY</code> (legacy alias: <code>GSTINAPI_API_KEY</code>).</li>
       <li><strong>E-Way Bill portal API credentials</strong> per GSTIN (<code>gstin_username</code> / <code>password</code>) created on the e-way bill portal via <em>Registration → For GSP</em>. These are not your normal portal login.</li>
       <li>Portal credentials and saved API key are encrypted at rest using <code>EWAYBILL_ENCRYPTION_KEY</code> (recommended) or a key derived from Django SECRET_KEY.</li>
     </ul>
@@ -41,10 +41,10 @@
             </div>
           </div>
           <div class="col-md-4">
-            <label class="form-label fw-semibold">API Key ({{ config.provider|default:"GSP" }})</label>
-            <input type="password" name="api_key" class="form-control" value="" placeholder="{% if has_api_key_saved %}•••••••• saved{% else %}gak_...{% endif %}" autocomplete="new-password">
+            <label class="form-label fw-semibold">API Key</label>
+            <input type="password" name="api_key" class="form-control" value="" placeholder="{% if has_api_key_saved %}•••••••• saved{% else %}Enter API key{% endif %}" autocomplete="new-password">
             <div class="form-text">
-              {% if env_api_key_present %}Environment variable <code>GSTINAPI_API_KEY</code> is set and will be used.{% elif has_api_key_saved %}API key is saved (encrypted). Leave blank to keep it.{% else %}No API key configured.{% endif %}
+              {% if env_api_key_present %}Environment variable <code>EWAYBILL_API_KEY</code> (or legacy <code>GSTINAPI_API_KEY</code>) is set and will be used.{% elif has_api_key_saved %}API key is saved (encrypted). Leave blank to keep it.{% else %}No API key configured.{% endif %}
             </div>
             {% if has_api_key_saved %}
             <div class="form-check">
@@ -98,7 +98,7 @@
         <div class="row g-3 mb-3">
           <div class="col-md-3">
             <label class="form-label fw-semibold">Provider</label>
-            <input type="text" name="provider" class="form-control" value="{{ config.provider }}" placeholder="e.g. gstinapi">
+            <input type="text" name="provider" class="form-control" value="{{ config.provider }}" placeholder="Provider name">
           </div>
           <div class="col-md-4">
             <label class="form-label fw-semibold">API Base URL</label>
