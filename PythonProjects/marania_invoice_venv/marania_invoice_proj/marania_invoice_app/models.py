@@ -1489,3 +1489,45 @@ class EwayBillLog(models.Model):
 
     def __str__(self):
         return f"{self.action} - {self.success} - {self.created_at:%Y-%m-%d %H:%M}"
+
+
+
+class TransportationDetails(models.Model):
+    """Independent master for transportation details (add/edit/view/delete)."""
+
+    TRANSPORTATION_TYPE_CHOICES = [
+        ('COMPANY', 'Company to Transporter'),
+        ('MAIN', 'Main Transportation'),
+        ('LOCAL', 'Transporter to Customer'),
+    ]
+    id = models.AutoField(primary_key=True)
+    transportation_type = models.CharField(
+        max_length=10,
+        choices=TRANSPORTATION_TYPE_CHOICES,
+        help_text='Transportation Type (mandatory)',
+    )
+    transporter_name = models.CharField(max_length=150, default='')
+    transporter_gst = models.CharField(max_length=15, blank=True, null=True)
+    delivery_place = models.CharField(max_length=255, blank=True, null=True)
+    vehicle_type = models.CharField(max_length=50, blank=True, null=True)
+    vehicle_number = models.CharField(max_length=20, blank=True, null=True)
+
+    class Meta:
+        ordering = ['id']
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        import re
+        super().clean()
+        if not self.transportation_type or self.transportation_type not in dict(self.TRANSPORTATION_TYPE_CHOICES):
+            raise ValidationError({'transportation_type': 'Transportation Type is required.'})
+        if not (self.transporter_name or '').strip():
+            raise ValidationError({'transporter_name': 'Transporter Name is required.'})
+        # if self.transporter_gst:
+        #     gst = self.transporter_gst.strip().upper()
+        #     self.transporter_gst = gst
+        #     if gst and not re.match(r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$', gst):
+        #         raise ValidationError({'transporter_gst': 'Invalid GSTIN format. Must be 15 characters (e.g. 22AAAAA0000A1Z5).'})
+
+    def __str__(self):
+        return f"{self.transporter_name} - {self.transportation_type} - {self.delivery_place or ''}"

@@ -6,6 +6,7 @@ from .models import CompanySettings
 from .models import PriceCatalog
 from .models import CustomerPriceCatalog
 from .models import PartyRole
+from .models import TransportationDetails
 
 from django.forms import inlineformset_factory
 from django.forms import modelformset_factory
@@ -444,3 +445,38 @@ class CustomerPriceCatalogForm(forms.ModelForm):
             'remark': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 2}),
         }
 
+
+
+class TransportationDetailsForm(forms.ModelForm):
+    class Meta:
+        model = TransportationDetails
+        fields = [
+            'transportation_type', 'transporter_name', 'transporter_gst',
+            'delivery_place', 'vehicle_type', 'vehicle_number',
+        ]
+        labels = {
+            'transportation_type': 'Transportation Type',
+            'transporter_name': 'Transporter Name',
+            'transporter_gst': 'Transporter GST',
+            'delivery_place': 'Delivery Place',
+            'vehicle_type': 'Vehicle Type',
+            'vehicle_number': 'Vehicle Number',
+        }
+        widgets = {
+            'transportation_type': forms.Select(attrs={'class': 'form-select'}),
+            'transporter_name': forms.TextInput(attrs={'class': 'form-control', 'maxlength': 150, 'placeholder': 'Transporter name'}),
+            'transporter_gst': forms.TextInput(attrs={'class': 'form-control', 'maxlength': 15, 'placeholder': '15-character GSTIN (optional)'}),
+            'delivery_place': forms.TextInput(attrs={'class': 'form-control', 'maxlength': 255, 'placeholder': 'Delivery place'}),
+            'vehicle_type': forms.TextInput(attrs={'class': 'form-control', 'maxlength': 50, 'placeholder': 'e.g. Lorry / Truck'}),
+            'vehicle_number': forms.TextInput(attrs={'class': 'form-control', 'maxlength': 20, 'placeholder': 'Vehicle number'}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['transportation_type'].choices = [('', '-- Select Transportation Type --')] + list(TransportationDetails.TRANSPORTATION_TYPE_CHOICES)
+        self.fields['transportation_type'].required = True
+        self.fields['transporter_name'].required = True
+
+    def clean_transporter_gst(self):
+        value = (self.cleaned_data.get('transporter_gst') or '').strip().upper()
+        return value or None

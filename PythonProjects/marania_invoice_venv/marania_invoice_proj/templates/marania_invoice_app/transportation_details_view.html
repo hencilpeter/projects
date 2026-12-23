@@ -1,0 +1,72 @@
+{% extends "partials/base.html" %}
+{% load static %}
+
+{% block title %}Transportation Detail #{{ obj.id }}{% endblock %}
+
+{% block main %}
+<main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+  <div class="container my-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h2 class="mb-0">Transportation Detail #{{ obj.id }}</h2>
+      <a href="{% url 'transportation_details' %}" class="btn btn-outline-secondary btn-sm">← Transportation Details</a>
+    </div>
+
+    <div class="card shadow-sm">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>Transportation Details</strong>
+        <div>
+          <a href="{% url 'transportation_details' %}?edit={{ obj.id }}#transportationFormCollapse" class="btn btn-warning btn-sm">Edit</a>
+          <form method="POST" action="{% url 'transportation_details_save' %}" class="d-inline"
+                onsubmit="return confirm('Delete this transportation detail?');">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="delete">
+            <input type="hidden" name="id" value="{{ obj.id }}">
+            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+          </form>
+        </div>
+      </div>
+      <div class="card-body">
+        <table class="table table-bordered table-sm mb-0">
+          <tbody>
+            <tr>
+              <th style="width:30%;">ID</th>
+              <td>{{ obj.id }}</td>
+            </tr>
+            <tr>
+              <th>Transportation Type</th>
+              <td>
+                <span class="badge
+                  {% if obj.transportation_type == 'COMPANY' %}bg-primary
+                  {% elif obj.transportation_type == 'MAIN' %}bg-info text-dark
+                  {% else %}bg-secondary{% endif %}">
+                  {{ obj.transportation_type }} – {{ obj.get_transportation_type_display }}
+                </span>
+              </td>
+            </tr>
+            <tr>
+              <th>Transporter Name</th>
+              <td>{{ obj.transporter_name }}</td>
+            </tr>
+            <tr>
+              <th>Transporter GST</th>
+              <td>{{ obj.transporter_gst|default:"—" }}</td>
+            </tr>
+            <tr>
+              <th>Delivery Place</th>
+              <td>{{ obj.delivery_place|default:"—" }}</td>
+            </tr>
+            <tr>
+              <th>Vehicle Type</th>
+              <td>{{ obj.vehicle_type|default:"—" }}</td>
+            </tr>
+            <tr>
+              <th>Vehicle Number</th>
+              <td>{{ obj.vehicle_number|default:"—" }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
+{% endblock %}

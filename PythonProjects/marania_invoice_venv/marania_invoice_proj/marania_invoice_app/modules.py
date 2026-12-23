@@ -41,6 +41,7 @@ MODULE_REGISTRY = [
             "/price-list",
             "/customer-price-catalog",
             "/customer-price-dictionary",
+            "/transportation-details",
         ],
         "sort_order": 2,
         "is_active": True,

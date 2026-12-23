@@ -87,6 +87,7 @@ from .models import (
     PriceListColourConfiguration,
     AdHocColourConfiguration,
     TargetProfitConfiguration,
+    TransportationDetails,
 
 )
 
@@ -11287,3 +11288,85 @@ def get_salary_expenses_breakdown(request):
         })
 
     return JsonResponse({"success": True, "data": breakdown})
+
+
+
+# ============================================================
+# Independent Transportation Details Module (CRUD)
+# ============================================================
+
+def _transportation_details_context(request, form=None, edit_obj=None):
+    qs = TransportationDetails.objects.all().order_by('transportation_type', 'transporter_name', 'id')
+    q = (request.GET.get('q') or '').strip()
+    if q:
+        qs = qs.filter(
+            Q(transporter_name__icontains=q) |
+            Q(transporter_gst__icontains=q) |
+            Q(delivery_place__icontains=q) |
+            Q(vehicle_type__icontains=q) |
+            Q(vehicle_number__icontains=q)
+        )
+    if form is None:
+        form = forms.TransportationDetailsForm(instance=edit_obj)
+    show_form = bool(edit_obj) or bool(form.errors) or (request.method == 'POST')
+    return {
+        'transportation_list': qs,
+        'form': form,
+        'edit_obj': edit_obj,
+        'show_form': show_form,
+        'q': q,
+        'type_choices': TransportationDetails.TRANSPORTATION_TYPE_CHOICES,
+    }
+
+
+@login_required
+def transportation_details_list(request):
+    edit_id = request.GET.get('edit')
+    edit_obj = TransportationDetails.objects.filter(pk=edit_id).first() if edit_id else None
+    context = _transportation_details_context(request, edit_obj=edit_obj)
+    return render(request, 'marania_invoice_app/transportation_details.html', context)
+
+
+@login_required
+def transportation_details_save(request):
+    if request.method != 'POST':
+        return redirect('transportation_details')
+
+    action = request.POST.get('action') or 'save'
+    pk = request.POST.get('id') or request.POST.get('transportation_id')
+
+    if action == 'delete':
+        obj = TransportationDetails.objects.filter(pk=pk).first()
+        if obj:
+            label = str(obj)
+            obj.delete()
+            messages.success(request, f"Transportation detail deleted: {label}")
+        else:
+            messages.warning(request, "Transportation detail not found.")
+        return redirect('transportation_details')
+
+    edit_obj = TransportationDetails.objects.filter(pk=pk).first() if pk else None
+    form = forms.TransportationDetailsForm(request.POST, instance=edit_obj)
+    if form.is_valid():
+        obj = form.save()
+        if edit_obj:
+            messages.success(request, f"Transportation detail updated: {obj.transporter_name}")
+        else:
+            messages.success(request, f"Transportation detail added: {obj.transporter_name}")
+        return redirect('transportation_details')
+
+    # Invalid form: re-render list page with errors and open the form
+    context = _transportation_details_context(request, form=form, edit_obj=edit_obj)
+    return render(request, 'marania_invoice_app/transportation_details.html', context)
+
+
+@login_required
+def transportation_details_view(request, pk):
+    obj = TransportationDetails.objects.filter(pk=pk).first()
+    if not obj:
+        messages.error(request, "Transportation detail not found.")
+        return redirect('transportation_details')
+    return render(request, 'marania_invoice_app/transportation_details_view.html', {
+        'obj': obj,
+        'type_choices': TransportationDetails.TRANSPORTATION_TYPE_CHOICES,
+    })

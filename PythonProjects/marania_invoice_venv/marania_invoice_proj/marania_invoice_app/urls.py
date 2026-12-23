@@ -154,6 +154,11 @@ path('expenses', views.expense_entry, name='expense_entry'),
 # settlement invoices
 path('settlement-invoices', views.settlement_invoice_entry, name='settlement_invoice_entry'),
 
+# transportation details (independent master)
+path('transportation-details', views.transportation_details_list, name='transportation_details'),
+path('transportation-details/save', views.transportation_details_save, name='transportation_details_save'),
+path('transportation-details/<int:pk>/', views.transportation_details_view, name='transportation_details_view'),
+
 # profit & loss
 path('profit-loss', views.profit_loss_entry, name='profit_loss_entry'),
 path('other-expenses-breakdown/', views.get_other_expenses_breakdown, name='get_other_expenses_breakdown'),
