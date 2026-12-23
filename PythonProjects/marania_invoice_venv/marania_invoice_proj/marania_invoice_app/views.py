@@ -744,9 +744,13 @@ def invoice_entry(request):
         code = link.party_id
         vehicle_display = " ".join(x for x in [(td.vehicle_type or '').strip(), (td.vehicle_number or '').strip()] if x)
         transporter_dict_temp = {
+            'transportation_detail_id': td.id,
+            'transportation_type': td.transportation_type,
             'delivery_place': td.delivery_place or '',
             'transporter_name': td.transporter_name or '',
             'transporter_gst': td.transporter_gst or '',
+            'vehicle_type': td.vehicle_type or '',
+            'vehicle_number': td.vehicle_number or '',
             'vehicle_name_number': vehicle_display,
             'is_default_transport': link.is_default_transport,
         }
@@ -891,6 +895,53 @@ def invoice_save(request):
             if form.is_valid():
 
                 invoice_instance = form.save()   # Creates or updates
+
+                # --- SELECTED TRANSPORTATION DETAILS (Company / Main / Local) ---
+                def _selected_transport(raw_id, expected_type):
+                    raw_id = (raw_id or '').strip()
+                    if raw_id.isdigit():
+                        return TransportationDetails.objects.filter(
+                            pk=int(raw_id), transportation_type=expected_type
+                        ).first()
+                    return None
+
+                if any(k in request.POST for k in (
+                    'company_transportation_id', 'main_transportation_id', 'local_transportation_id'
+                )):
+                    company_td = _selected_transport(request.POST.get('company_transportation_id'), 'COMPANY')
+                    main_td = _selected_transport(request.POST.get('main_transportation_id'), 'MAIN')
+                    local_td = _selected_transport(request.POST.get('local_transportation_id'), 'LOCAL')
+
+                    def _first_nonempty(*values):
+                        for v in values:
+                            if v is not None and str(v).strip():
+                                return str(v).strip()
+                        return ''
+
+                    invoice_instance.company_transportation = company_td
+                    invoice_instance.main_transportation = main_td
+                    invoice_instance.local_transportation = local_td
+                    if company_td or main_td or local_td:
+                        invoice_instance.vehicle_name_number = _first_nonempty(
+                            company_td.vehicle_number if company_td else '',
+                            main_td.vehicle_number if main_td else '',
+                        )
+                        invoice_instance.dispatched_through = _first_nonempty(
+                            main_td.transporter_name if main_td else '',
+                            company_td.transporter_name if company_td else '',
+                        )
+                        invoice_instance.destination = _first_nonempty(
+                            main_td.delivery_place if main_td else '',
+                            company_td.delivery_place if company_td else '',
+                        )
+                        invoice_instance.transporter_gst = _first_nonempty(
+                            main_td.transporter_gst if main_td else '',
+                            company_td.transporter_gst if company_td else '',
+                        )
+                    invoice_instance.save(update_fields=[
+                        'company_transportation', 'main_transportation', 'local_transportation',
+                        'vehicle_name_number', 'dispatched_through', 'destination', 'transporter_gst',
+                    ])
 
                 # --- SAVE CURRENT INVOICE NUMBER ---
                 # invoice_number_int =  get_next_invoice_number() #int(form.cleaned_data['invoice_number'])
@@ -1114,6 +1165,32 @@ def get_invoice_dictonaries(invoice_number):
     amount_words = number_to_words(Decimal(rounded_total))
     invoice_date = invoice_dict[invoice_number]["invoice_date"]
     
+    def _td_first(*values):
+        for _v in values:
+            if _v is not None and str(_v).strip():
+                return str(_v).strip()
+        return ''
+
+    _inv_obj = Invoice.objects.filter(invoice_number=invoice_number).first()
+    _company_td = _inv_obj.company_transportation if (_inv_obj and _inv_obj.company_transportation_id) else None
+    _main_td = _inv_obj.main_transportation if (_inv_obj and _inv_obj.main_transportation_id) else None
+
+    # Vehicle No: Company priority, then Main; fallback to saved text value
+    _vehicle_no = _td_first(
+        _company_td.vehicle_number if _company_td else '',
+        _main_td.vehicle_number if _main_td else '',
+    ) or invoice_dict[invoice_number]["vehicle_no"]
+    # Dispatched through: Main priority, then Company
+    _dispatched_through = _td_first(
+        _main_td.transporter_name if _main_td else '',
+        _company_td.transporter_name if _company_td else '',
+    ) or invoice_dict[invoice_number]["dispatched_through"]
+    # Destination: Main priority, then Company
+    _destination = _td_first(
+        _main_td.delivery_place if _main_td else '',
+        _company_td.delivery_place if _company_td else '',
+    ) or invoice_dict[invoice_number]["destination"]
+
     invoice= {
             "invoice_no": invoice_number,
             "date": invoice_date.strftime("%d-%m-%Y"),
@@ -1127,11 +1204,11 @@ def get_invoice_dictonaries(invoice_number):
             "dispatch_doc": "",
             "delivery_date": "",
             "dispatch_mode": "",
-            "destination": invoice_dict[invoice_number]["destination"],
+            "destination": _destination,
             "lr_no": "",
-            "vehicle_no": invoice_dict[invoice_number]["vehicle_no"],
+            "vehicle_no": _vehicle_no,
             "terms_delivery": "",
-            "dispatched_through":invoice_dict[invoice_number]["dispatched_through"],
+            "dispatched_through": _dispatched_through,
             "subtotal": sub_total ,
             "total_quantity":total_quantity,
             "cgst_amount": cgst,
@@ -1270,7 +1347,10 @@ def get_invoice(request, invoice_number):
             "vehicle_name_number":invoice.vehicle_name_number,
             "transporter_gst": invoice.transporter_gst,
             "remark":invoice.remark,
-            "payment_status": invoice.payment_status
+            "payment_status": invoice.payment_status,
+            "company_transportation_id": invoice.company_transportation_id or "",
+            "main_transportation_id": invoice.main_transportation_id or "",
+            "local_transportation_id": invoice.local_transportation_id or ""
         },
         "items": list(items)
     })

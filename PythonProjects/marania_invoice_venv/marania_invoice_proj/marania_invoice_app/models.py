@@ -340,6 +340,18 @@ class Invoice(models.Model):
     destination = models.CharField(max_length=200, null=True, blank=True)
     vehicle_name_number = models.CharField(max_length=100, null=True, blank=True)
     transporter_gst = models.CharField(max_length=100, null=True, blank=True)
+    company_transportation = models.ForeignKey(
+        'TransportationDetails', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='+', db_constraint=False,
+    )
+    main_transportation = models.ForeignKey(
+        'TransportationDetails', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='+', db_constraint=False,
+    )
+    local_transportation = models.ForeignKey(
+        'TransportationDetails', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='+', db_constraint=False,
+    )
     from_pincode = models.CharField(max_length=10, null=True, blank=True)
     to_pincode = models.CharField(max_length=10, null=True, blank=True)
     transport_distance_km = models.IntegerField(null=True, blank=True, default=0)

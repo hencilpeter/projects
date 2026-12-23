@@ -208,7 +208,6 @@
                <div class="row mb-3">
                   <div class="col-md-3">
                     {{ invoice_form.dispatched_through }}
-                    <datalist id="dispatched_through_list"></datalist>
                   </div>
                   <div class="col-md-3">
                     {{ invoice_form.destination }}
@@ -220,6 +219,27 @@
                     {{ invoice_form.transporter_gst }}
                   </div>
                 </div>
+              <!-- Transportation selection per configured type (Party transportation) -->
+              <div class="row mb-3" id="invoice-transport-selection-row">
+                <div class="col-md-4 transport-select-wrap" id="wrap_company_transport" style="display:none;">
+                  <label class="form-label small mb-1" for="company_transportation_id">Company Transportation (Company to Transporter)</label>
+                  <select name="company_transportation_id" id="company_transportation_id" class="form-select form-select-sm transport-type-select" data-type="COMPANY">
+                    <option value="">-- Select --</option>
+                  </select>
+                </div>
+                <div class="col-md-4 transport-select-wrap" id="wrap_main_transport" style="display:none;">
+                  <label class="form-label small mb-1" for="main_transportation_id">Main Transportation</label>
+                  <select name="main_transportation_id" id="main_transportation_id" class="form-select form-select-sm transport-type-select" data-type="MAIN">
+                    <option value="">-- Select --</option>
+                  </select>
+                </div>
+                <div class="col-md-4 transport-select-wrap" id="wrap_local_transport" style="display:none;">
+                  <label class="form-label small mb-1" for="local_transportation_id">Local Transportation (Transporter to Customer)</label>
+                  <select name="local_transportation_id" id="local_transportation_id" class="form-select form-select-sm transport-type-select" data-type="LOCAL">
+                    <option value="">-- Select --</option>
+                  </select>
+                </div>
+              </div>
               <!-- Row 7: Remarks + Payment Status -->
               <div class="row mb-3">
                 <div class="col-md-6">
@@ -483,8 +503,12 @@ function loadInvoice(invoiceNumber) {
         var ps = document.querySelector('select[name="payment_status"]');
         if (ps) ps.value = data.invoice.payment_status || 'Pending';
 
-        // transport list
-        PopulateTransportationList(data.invoice.customer_code);
+        // transportation selects (party configured details, defaults per type / saved selection)
+        populateTransportationDetails(data.invoice.customer_code, {
+          COMPANY: data.invoice.company_transportation_id,
+          MAIN: data.invoice.main_transportation_id,
+          LOCAL: data.invoice.local_transportation_id
+        });
 
         // Clear existing invoice items
         const container = document.getElementById('item-container');
@@ -747,99 +771,94 @@ document.addEventListener('DOMContentLoaded', function() {
 
   });
 
-//Transportation Deails - Default value population logic 
-let currentTransporters = []; // 👈 global / outer scope
+//Transportation Details - per type selection (COMPANY / MAIN / LOCAL) with party defaults
+let currentTransporters = [];
+const TRANSPORT_SELECT_CONFIG = [
+  { type: 'COMPANY', selectId: 'company_transportation_id', wrapId: 'wrap_company_transport' },
+  { type: 'MAIN', selectId: 'main_transportation_id', wrapId: 'wrap_main_transport' },
+  { type: 'LOCAL', selectId: 'local_transportation_id', wrapId: 'wrap_local_transport' }
+];
 
-function populateTransportFields(transporter) {
-  document.querySelector('input[name="dispatched_through"]').value = 
-    transporter.transporter_name || '';
+function getTransportDetailById(id) {
+  if (!id) return null;
+  return currentTransporters.find(function (t) { return String(t.transportation_detail_id) === String(id); }) || null;
+}
 
+function applyTransportationFieldsFromSelection() {
+  const company = getTransportDetailById(document.getElementById('company_transportation_id')?.value);
+  const main = getTransportDetailById(document.getElementById('main_transportation_id')?.value);
+  const firstNonEmpty = function () {
+    for (let i = 0; i < arguments.length; i++) {
+      if (arguments[i] !== null && arguments[i] !== undefined && String(arguments[i]).trim() !== '') {
+        return String(arguments[i]).trim();
+      }
+    }
+    return '';
+  };
+  // Vehicle No: Company priority, then Main
+  document.querySelector('input[name="dispatched_through"]').value =
+    firstNonEmpty(main && main.transporter_name, company && company.transporter_name);
+  // Destination: Main priority, then Company
   document.querySelector('input[name="destination"]').value =
-    transporter.delivery_place || '';
-
-  document.querySelector('input[name="transporter_gst"]').value =
-    transporter.transporter_gst || '';
-
+    firstNonEmpty(main && main.delivery_place, company && company.delivery_place);
+  // Vehicle No: Company priority, then Main (ignore if not available)
   document.querySelector('input[name="vehicle_name_number"]').value =
-    transporter.vehicle_name_number || '';
+    firstNonEmpty(company && (company.vehicle_number || company.vehicle_name_number), main && (main.vehicle_number || main.vehicle_name_number));
+  // Transporter GST follows the dispatched-through transporter (Main then Company)
+  document.querySelector('input[name="transporter_gst"]').value =
+    firstNonEmpty(main && main.transporter_gst, company && company.transporter_gst);
 }
 
-function clearTransportFields() {
-  document.querySelector('input[name="transporter_gst"]').value = '';
-  document.querySelector('input[name="vehicle_name_number"]').value = '';
-}
+function populateTransportationDetails(customer_code, selectedIds, applyToFields) {
+  const transporter_dict = JSON.parse('{{ transporter_dict|escapejs }}');
+  const details = (transporter_dict && transporter_dict[customer_code]) ? transporter_dict[customer_code] : [];
+  currentTransporters = details.slice();
+  selectedIds = selectedIds || {};
 
-
-
-const dispatchedInput = document.querySelector(  'input[name="dispatched_through"]');
-dispatchedInput.addEventListener('input', function (e) {
- if (!e.target.matches('input[name="dispatched_through"]')) return;
-  const value = e.target.value;
-  const options = document.querySelectorAll('#dispatched_through_list option');
-
-  let selectedIndex = -1;
-
-  options.forEach((opt, idx) => {
-    if (opt.value === value) {
-      selectedIndex = idx;
+  TRANSPORT_SELECT_CONFIG.forEach(function (cfg) {
+    const sel = document.getElementById(cfg.selectId);
+    const wrap = document.getElementById(cfg.wrapId);
+    if (!sel || !wrap) return;
+    sel.innerHTML = '<option value="">-- Select --</option>';
+    const typeDetails = details.filter(function (d) { return d.transportation_type === cfg.type; });
+    typeDetails.forEach(function (d) {
+      const opt = document.createElement('option');
+      opt.value = String(d.transportation_detail_id);
+      opt.textContent = d.transporter_name +
+        (d.delivery_place ? ' ( ' + d.delivery_place + ' )' : '') +
+        (d.vehicle_number ? ' - ' + d.vehicle_number : '');
+      sel.appendChild(opt);
+    });
+    if (typeDetails.length) {
+      wrap.style.display = '';
+      sel.disabled = false;
+      let wantedId = selectedIds[cfg.type] ? String(selectedIds[cfg.type]) : '';
+      if (wantedId && !typeDetails.some(function (d) { return String(d.transportation_detail_id) === wantedId; })) {
+        wantedId = '';
+      }
+      if (!wantedId) {
+        const def = typeDetails.find(function (d) { return d.is_default_transport; }) || typeDetails[0];
+        wantedId = String(def.transportation_detail_id);
+      }
+      sel.value = wantedId;
+    } else {
+      sel.value = '';
+      sel.disabled = true;
+      wrap.style.display = 'none';
     }
   });
 
-  if (selectedIndex === -1) {
-    clearTransportFields();
-    return;
+  if (applyToFields !== false) {
+    applyTransportationFieldsFromSelection();
   }
+}
 
-  const transporter = currentTransporters[selectedIndex];
-  populateTransportFields(transporter);
-  
+TRANSPORT_SELECT_CONFIG.forEach(function (cfg) {
+  const sel = document.getElementById(cfg.selectId);
+  if (sel) {
+    sel.addEventListener('change', applyTransportationFieldsFromSelection);
+  }
 });
-
-
-  // populate transportation details 
-  function PopulateTransportationList(customer_code){
-      const transporter_dict = JSON.parse('{{ transporter_dict|escapejs }}');
-      const dispatched_through = document.getElementById('dispatched_through');
-      const datalist = document.getElementById('dispatched_through_list');
-      
-      datalist.innerHTML = '';
-      currentTransporters = [];
-      if (transporter_dict[customer_code]) {
-        transporter_dict[customer_code].forEach((item, index) => {
-        //currentIndex = currentIndex + 1;
-        const option = document.createElement('option');
-        option.value = `${item.transporter_name} ( ${item.delivery_place} ) ` ; //item.transporter_name;
-        option.dataset.index = index;   // 👈 store index  
-        datalist.appendChild(option);
-        currentTransporters.push(item);
-      });          
-      }
-
-  }
-
-  function populateTransportationDetails(customer_code){
-      // populate dispatched through control 
-      const transporter_dict = JSON.parse('{{ transporter_dict|escapejs }}');
-      const dispatched_through = document.getElementById('dispatched_through');
-      const datalist = document.getElementById('dispatched_through_list');
-
-      datalist.innerHTML = '';
-      currentTransporters = [];
-      if (transporter_dict[customer_code]) {
-        transporter_dict[customer_code].forEach((item, index) => {
-        //currentIndex = currentIndex + 1;
-        const option = document.createElement('option');
-        option.value = `${item.transporter_name} ( ${item.delivery_place} ) ` ; //item.transporter_name;
-        option.dataset.index = index;   // 👈 store index  
-        datalist.appendChild(option);
-        currentTransporters.push(item);
-        if ( item.is_default_transport ) {
-               populateTransportFields(item); 
-        }
-      });          
-      }
-
-  }
 
   const customerCodeInput = document.querySelector('input[name="customer_code"]');
   customerCodeInput.addEventListener('blur', function() {
