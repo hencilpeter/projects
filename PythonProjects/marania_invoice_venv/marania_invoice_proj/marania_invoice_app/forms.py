@@ -1,7 +1,6 @@
 from django import forms
 from .models import Parties
 from .models import Invoice, InvoiceItem
-from .models import Transportation
 from .models import CompanySettings
 from .models import PriceCatalog
 from .models import CustomerPriceCatalog
@@ -280,32 +279,6 @@ class InvoiceItemForm(forms.ModelForm):
             }),
         }
         
-
-class TransportationForm(forms.ModelForm):
-    class Meta:
-        model = Transportation
-        fields = ['delivery_place', 'transporter_name', 'transporter_gst',  'vehicle_name_number', 'is_default_transport']
-        widgets = {
-             'delivery_place': forms.TextInput(attrs={
-                'class': 'form-control form-control-sm delivery-place',
-                'placeholder': 'Delivery place'
-            }),
-            'transporter_name': forms.TextInput(attrs={
-                'class': 'form-control form-control-sm transporter-name',
-                'placeholder': 'Transporter Name'
-            }),
-            'transporter_gst': forms.TextInput(attrs={
-                'class': 'form-control form-control-sm transporter-gst',
-                'placeholder': 'Transporter GST'
-            }),
-            'vehicle_name_number': forms.TextInput(attrs={
-                'class': 'form-control form-control-sm vehicle-name-number',
-                'placeholder': 'Vehicle Name & Number'
-            }),
-            'is_default_transport': forms.CheckboxInput(attrs={
-                'class': 'form-check-input is-default-transport'
-            }),
-        }
 
 class CompanySettingsForm(forms.ModelForm):
 

@@ -9,7 +9,6 @@ MODEL_REGISTRY = {
     "CustomerPriceCatalog": CustomerPriceCatalog,
     "Invoice": Invoice,
     "InvoiceItem": InvoiceItem,
-    "Transportation": Transportation,
     "Configuration": Configuration,
     "CompanySettings": CompanySettings,
     "Order": Order,
@@ -53,7 +52,6 @@ UNIQUE_KEY_MODEL = {
     "CustomerPriceCatalog": "",
     "Invoice": "invoice_number",
     "InvoiceItem": "",
-    "Transportation": "",
     "Configuration": "",
     "CompanySettings": "",
     "Order": "",
@@ -103,7 +101,6 @@ IMPORT_ORDER = [
     "ApplicationModule",
     # Level 1: Depends on PartyRole
     "Parties",    # Level 2: Depends on Parties
-    "Transportation",
     "Materials",
     "UserCategory",
 

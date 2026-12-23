@@ -61,7 +61,6 @@ from .models import (
     Configuration,
     Invoice,
     InvoiceItem,
-    Transportation,
     PriceCatalog,
     CompanySettings,
     Product,
@@ -88,6 +87,7 @@ from .models import (
     AdHocColourConfiguration,
     TargetProfitConfiguration,
     TransportationDetails,
+    PartyTransportationDetail,
 
 )
 
@@ -639,12 +639,32 @@ def parties(request):
     unique_roles_qs = PartyRole.objects.filter(parties__in=customers).distinct()
     unique_roles = [role.role for role in unique_roles_qs]
 
+    transportation_details_list = list(
+        TransportationDetails.objects.all().order_by('transportation_type', 'transporter_name', 'id')
+    )
+    transportation_details_json = json.dumps([
+        {
+            "id": d.id,
+            "transportation_type": d.transportation_type,
+            "transportation_type_display": d.get_transportation_type_display(),
+            "transporter_name": d.transporter_name or "",
+            "transporter_gst": d.transporter_gst or "",
+            "delivery_place": d.delivery_place or "",
+            "vehicle_type": d.vehicle_type or "",
+            "vehicle_number": d.vehicle_number or "",
+        }
+        for d in transportation_details_list
+    ])
+
     context = {
         "form": form,
         "customers": customers,
         "unique_codes": unique_codes,
         "unique_names": unique_names,
         "unique_roles": unique_roles,
+        "transportation_details_list": transportation_details_list,
+        "transportation_details_json": transportation_details_json,
+        "transportation_type_groups": TransportationDetails.TRANSPORTATION_TYPE_CHOICES,
     }
 
     return render(request, "marania_invoice_app/party.html", context)
@@ -658,13 +678,26 @@ def load_party(request, code):
     roles_ids = list(customer.roles.values_list('id', flat=True))
 
     transport_data = []
-    for t in customer.transportations.all():  # use related_name 'items'
+    links = (
+        PartyTransportationDetail.objects
+        .filter(party_id=customer.code)
+        .select_related('transportation_detail')
+        .order_by('id')
+    )
+    for link in links:
+        td = link.transportation_detail
+        if not td:
+            continue
         transport_data.append({
-            "delivery_place": t.delivery_place,
-            "transporter_name": t.transporter_name,
-            "transporter_gst": t.transporter_gst,
-            "vehicle_name_number": t.vehicle_name_number,
-            "is_default": t.is_default_transport,  # boolean
+            "transportation_detail_id": td.id,
+            "transportation_type": td.transportation_type,
+            "transportation_type_display": td.get_transportation_type_display(),
+            "transporter_name": td.transporter_name or "",
+            "transporter_gst": td.transporter_gst or "",
+            "delivery_place": td.delivery_place or "",
+            "vehicle_type": td.vehicle_type or "",
+            "vehicle_number": td.vehicle_number or "",
+            "is_default": link.is_default_transport,
         })
     
     data = {
@@ -703,12 +736,20 @@ def invoice_entry(request):
                                         'is_within_state':customer.is_within_state
                                         }
     
-    # transportation details 
-    for transporter in Transportation.objects.all():
-        code = transporter.customer.code 
-        transporter_dict_temp = {'delivery_place':transporter.delivery_place, 'transporter_name':transporter.transporter_name,
-                            'transporter_gst':transporter.transporter_gst, 'vehicle_name_number':transporter.vehicle_name_number,
-                            'is_default_transport':transporter.is_default_transport}
+    # transportation details (from pre-configured TransportationDetails linked to parties)
+    for link in PartyTransportationDetail.objects.select_related('transportation_detail').all():
+        td = link.transportation_detail
+        if not td:
+            continue
+        code = link.party_id
+        vehicle_display = " ".join(x for x in [(td.vehicle_type or '').strip(), (td.vehicle_number or '').strip()] if x)
+        transporter_dict_temp = {
+            'delivery_place': td.delivery_place or '',
+            'transporter_name': td.transporter_name or '',
+            'transporter_gst': td.transporter_gst or '',
+            'vehicle_name_number': vehicle_display,
+            'is_default_transport': link.is_default_transport,
+        }
         if code not in transporter_dict:
             transporter_dict[code] = [transporter_dict_temp]
         else:
@@ -755,40 +796,69 @@ def create_party(request):
             form = CustomerForm(request.POST)
 
         if form.is_valid():
+            # Parse selected transportation details (grouped by type; one default per type)
+            type_labels = dict(TransportationDetails.TRANSPORTATION_TYPE_CHOICES)
+            transportation_detail_ids = request.POST.getlist('transportation_detail_id[]')
+            row_index_list = request.POST.getlist('transport_row_index[]')
+            default_by_type = {
+                code: (request.POST.get('default_transport_' + code) or '').strip()
+                for code in type_labels.keys()
+            }
+
+            selected_rows = []
+            seen_detail_ids = set()
+            for index, raw_id in enumerate(transportation_detail_ids):
+                raw_id = (raw_id or '').strip()
+                if not raw_id or not raw_id.isdigit() or raw_id in seen_detail_ids:
+                    continue
+                detail = TransportationDetails.objects.filter(pk=int(raw_id)).first()
+                if not detail:
+                    continue
+                seen_detail_ids.add(raw_id)
+                row_index = (row_index_list[index] if index < len(row_index_list) else str(index)).strip()
+                selected_rows.append({
+                    'row_index': row_index,
+                    'detail': detail,
+                    'type': detail.transportation_type,
+                })
+
+            # Validate exactly one default per transportation type group that has selections
+            group_errors = []
+            for code in type_labels.keys():
+                rows_for_type = [r for r in selected_rows if r['type'] == code]
+                if not rows_for_type:
+                    continue
+                chosen_default = default_by_type.get(code) or ''
+                matched = [r for r in rows_for_type if r['row_index'] == chosen_default]
+                if len(matched) != 1:
+                    group_errors.append(
+                        f"Please select one default transportation detail for {code} – {type_labels[code]}."
+                    )
+            if group_errors:
+                for err in group_errors:
+                    messages.error(request, err)
+                return redirect('parties')
+
             # Save party and roles (ManyToMany handled in form.save())
             customer_obj = form.save()
 
-            # Delete existing Transportation entries
-            customer_obj.transportations.all().delete()
+            # Remove existing party -> transportation detail links
+            PartyTransportationDetail.objects.filter(party_id=customer_obj.code).delete()
 
-            # Prepare new Transportation objects
-            delivery_place_list = request.POST.getlist('delivery_place[]')
-            transporter_name_list = request.POST.getlist('transporter_name[]')
-            transporter_gst_list = request.POST.getlist('transporter_gst[]')
-            vehicle_name_number_list = request.POST.getlist('vehicle_name_number[]')
-            default_transport_index = request.POST.get('default_transport')
+            link_list = []
+            for row in selected_rows:
+                link_list.append(PartyTransportationDetail(
+                    party_id=customer_obj.code,
+                    transportation_detail=row['detail'],
+                    is_default_transport=(row['row_index'] == (default_by_type.get(row['type']) or '')),
+                ))
 
-            transporter_list = []
-
-            for index, place in enumerate(delivery_place_list):
-                if place.strip():
-                    is_default = (str(index) == default_transport_index)
-                    transporter_list.append(Transportation(
-                        customer_id=customer_obj.code,  # crucial for to_field='code'
-                        delivery_place=place.strip(),
-                        transporter_name=transporter_name_list[index].strip(),
-                        transporter_gst=transporter_gst_list[index].strip(),
-                        vehicle_name_number=vehicle_name_number_list[index].strip(),
-                        is_default_transport=is_default,
-                    ))
-
-            # Bulk create Transportation safely
-            if transporter_list:
+            if link_list:
                 try:
-                    Transportation.objects.bulk_create(transporter_list)
+                    PartyTransportationDetail.objects.bulk_create(link_list)
                 except IntegrityError as e:
                     messages.error(request, f"Failed to save transportations: {str(e)}")
-                    return render(request, 'marania_invoice_app/party.html', {'form': form})
+                    return redirect('parties')
 
             messages.success(request, f"Party {customer_obj.code} saved successfully.")
             return redirect('parties')
@@ -4242,12 +4312,20 @@ def submit_invoice_from_spec(request):
                     remark='Auto-generated from Sales Invoice Specification'
                 )
 
-                # Get default transportation
-                default_transport = party.transportations.filter(is_default_transport=True).first()
+                # Get default transportation (from pre-configured PartyTransportationDetail)
+                default_link = (
+                    PartyTransportationDetail.objects
+                    .filter(party_id=party.code, is_default_transport=True)
+                    .select_related('transportation_detail')
+                    .first()
+                )
+                default_transport = default_link.transportation_detail if default_link else None
                 if default_transport:
                     invoice.dispatched_through = default_transport.transporter_name or ''
                     invoice.destination = default_transport.delivery_place or ''
-                    invoice.vehicle_name_number = default_transport.vehicle_name_number or ''
+                    invoice.vehicle_name_number = " ".join(
+                        x for x in [(default_transport.vehicle_type or '').strip(), (default_transport.vehicle_number or '').strip()] if x
+                    )
                     invoice.transporter_gst = default_transport.transporter_gst or ''
                     invoice.save()
 

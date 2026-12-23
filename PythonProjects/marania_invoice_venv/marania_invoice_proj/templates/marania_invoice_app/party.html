@@ -103,11 +103,22 @@
             </div>
           </div>
 
-          <!-- Transportation Group -->
+          <!-- Transportation Group (grouped by type; one default per type) -->
           <div class="group-box mb-3 mt-3">
-            <div class="group-title">Transportation Details</div>
-            <div id="item-container"></div>
-            <button type="button" id="add-item" class="btn btn-secondary btn-sm mt-2">+ Add Transport Details</button>
+            <div class="group-title">
+              Transportation Details
+              <a href="{% url 'transportation_details' %}" target="_blank" class="small ms-2">Manage Transportation Details</a>
+            </div>
+            {% for type_code, type_label in transportation_type_groups %}
+            <div class="transport-group mb-3 p-2 border rounded" data-type="{{ type_code }}">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="fw-semibold">{{ type_code }} – {{ type_label }}</div>
+                <button type="button" class="btn btn-secondary btn-sm add-transport-btn" data-type="{{ type_code }}">+ Add Transport Detail</button>
+              </div>
+              <div class="transport-container" id="transport-container-{{ type_code }}" data-type="{{ type_code }}"></div>
+              <div class="form-text mb-0">Add any number of {{ type_code }} transportation details; select one as default for this type.</div>
+            </div>
+            {% endfor %}
           </div>
 
           <button type="submit" name="action" value="save" class="btn btn-success mt-3">Save Party</button>
@@ -176,48 +187,105 @@
 
 <script>
 let rowIndex = -1;
-const container = document.getElementById('item-container');
-const addItemBtn = document.getElementById('add-item');
 const form = document.getElementById('customer-form');
+const TRANSPORTATION_DETAILS = JSON.parse('{{ transportation_details_json|escapejs }}');
 
-function createTransportRow(index) {
+function updateTransportRowSummary(row) {
+  const sel = row.querySelector('select[name="transportation_detail_id[]"]');
+  const summary = row.querySelector('.transport-summary');
+  if (!sel || !summary) return;
+  const d = TRANSPORTATION_DETAILS.find(function (x) { return String(x.id) === String(sel.value); });
+  if (!d) { summary.textContent = ''; return; }
+  summary.textContent = [
+    d.transporter_gst ? ('GST: ' + d.transporter_gst) : '',
+    d.delivery_place ? ('Place: ' + d.delivery_place) : '',
+    d.vehicle_type ? ('Vehicle: ' + d.vehicle_type) : '',
+    d.vehicle_number ? ('No: ' + d.vehicle_number) : ''
+  ].filter(Boolean).join(' | ');
+}
+
+function createTransportRow(typeCode, index) {
   const row = document.createElement('div');
   row.classList.add('item-row', 'row', 'mb-2');
   row.dataset.index = index;
+  row.dataset.type = typeCode;
   row.innerHTML = `
     <div class="d-flex align-items-center flex-wrap gap-2 w-80">
+      <input type="hidden" name="transport_row_index[]" value="${index}">
       <div class="d-flex gap-2 flex-fill">
-        <input type="text" name="delivery_place[]" class="form-control form-control-sm" placeholder="Delivery Place">
-        <input type="text" name="transporter_name[]" class="form-control form-control-sm" placeholder="Transporter Name">
-        <input type="text" name="transporter_gst[]" class="form-control form-control-sm" placeholder="Transporter GST">
-        <input type="text" name="vehicle_name_number[]" class="form-control form-control-sm" placeholder="Vehicle Name & Number">
-        <label class="mb-0"><input type="radio" name="default_transport" value="${index}" class="form-check-input"> Default</label>
+        <select name="transportation_detail_id[]" class="form-select form-select-sm transport-detail-select" style="max-width:520px;">
+          <option value="">-- Select ${typeCode} Transportation Detail --</option>
+        </select>
+        <label class="mb-0 d-flex align-items-center gap-1 ms-2">
+          <input type="radio" name="default_transport_${typeCode}" value="${index}" class="form-check-input"> Default
+        </label>
       </div>
       <div class="d-flex gap-2 ms-2">
         <button type="button" class="btn btn-outline-secondary btn-sm clear-item">Clear</button>
         <button type="button" class="btn btn-outline-danger btn-sm delete-item">Del</button>
       </div>
+      <div class="transport-summary text-muted small w-100"></div>
     </div>
   `;
+  const sel = row.querySelector('select[name="transportation_detail_id[]"]');
+  TRANSPORTATION_DETAILS.filter(function (d) { return d.transportation_type === typeCode; }).forEach(function (d) {
+    const label = d.transportation_type + ' – ' + d.transportation_type_display +
+      ' | ' + d.transporter_name +
+      (d.delivery_place ? ' | ' + d.delivery_place : '') +
+      (d.vehicle_number ? ' | ' + d.vehicle_number : '');
+    sel.appendChild(new Option(label, String(d.id)));
+  });
+  sel.addEventListener('change', function () { updateTransportRowSummary(row); });
   return row;
 }
 
-addItemBtn.addEventListener('click', () => {
-  rowIndex++;
-  container.appendChild(createTransportRow(rowIndex));
+document.querySelectorAll('.add-transport-btn').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    const typeCode = this.dataset.type;
+    const groupContainer = document.getElementById('transport-container-' + typeCode);
+    if (!groupContainer) return;
+    rowIndex++;
+    groupContainer.appendChild(createTransportRow(typeCode, rowIndex));
+  });
 });
 
-container.addEventListener('click', e => {
-  const row = e.target.closest('.item-row');
-  if (!row) return;
-  if (e.target.classList.contains('clear-item')) {
-    row.querySelectorAll('input').forEach(inp => {
-      if (inp.type === 'radio') inp.checked = false;
-      else inp.value = '';
-    });
-  }
-  if (e.target.classList.contains('delete-item')) row.remove();
+document.querySelectorAll('.transport-container').forEach(function (groupContainer) {
+  groupContainer.addEventListener('click', function (e) {
+    const row = e.target.closest('.item-row');
+    if (!row) return;
+    if (e.target.classList.contains('clear-item')) {
+      row.querySelectorAll('input[type="radio"]').forEach(function (inp) { inp.checked = false; });
+      const sel = row.querySelector('select[name="transportation_detail_id[]"]');
+      if (sel) sel.value = '';
+      updateTransportRowSummary(row);
+    }
+    if (e.target.classList.contains('delete-item')) row.remove();
+  });
 });
+
+function clearTransportationGroups() {
+  document.querySelectorAll('.transport-container').forEach(function (el) { el.innerHTML = ''; });
+  rowIndex = -1;
+}
+
+function populateTransportationGroups(details) {
+  clearTransportationGroups();
+  (details || []).forEach(function (t) {
+    const typeCode = t.transportation_type || '';
+    const groupContainer = document.getElementById('transport-container-' + typeCode);
+    if (!groupContainer) return;
+    rowIndex++;
+    const row = createTransportRow(typeCode, rowIndex);
+    const sel = row.querySelector('select[name="transportation_detail_id[]"]');
+    if (sel) sel.value = String(t.transportation_detail_id);
+    if (t.is_default) {
+      const radio = row.querySelector('input[type="radio"]');
+      if (radio) radio.checked = true;
+    }
+    updateTransportRowSummary(row);
+    groupContainer.appendChild(row);
+  });
+}
 
 // Load/Edit Customer
 document.addEventListener('click', e => {
@@ -240,18 +308,7 @@ document.addEventListener('click', e => {
         cb.checked = data.roles.includes(parseInt(cb.value));
       });
 
-      container.innerHTML = '';
-      rowIndex = -1;
-      data.transport_details.forEach((t, i) => {
-        rowIndex++;
-        const row = createTransportRow(rowIndex);
-        row.querySelector('input[name="delivery_place[]"]').value = t.delivery_place;
-        row.querySelector('input[name="transporter_name[]"]').value = t.transporter_name;
-        row.querySelector('input[name="transporter_gst[]"]').value = t.transporter_gst;
-        row.querySelector('input[name="vehicle_name_number[]"]').value = t.vehicle_name_number;
-        if (t.is_default) row.querySelector('input[type="radio"]').checked = true;
-        container.appendChild(row);
-      });
+      populateTransportationGroups(data.transport_details);
 
       const collapseEl = document.getElementById("customerForm");
       const bsCollapse = bootstrap.Collapse.getInstance(collapseEl) || new bootstrap.Collapse(collapseEl, {toggle:false});
@@ -283,18 +340,7 @@ if (codeInput) {
         form.querySelectorAll('input[name="partyroles"]').forEach(cb => {
           cb.checked = data.roles.includes(parseInt(cb.value));
         });
-        container.innerHTML = '';
-        rowIndex = -1;
-        data.transport_details.forEach((t, i) => {
-          rowIndex++;
-          const row = createTransportRow(rowIndex);
-          row.querySelector('input[name="delivery_place[]"]').value = t.delivery_place;
-          row.querySelector('input[name="transporter_name[]"]').value = t.transporter_name;
-          row.querySelector('input[name="transporter_gst[]"]').value = t.transporter_gst;
-          row.querySelector('input[name="vehicle_name_number[]"]').value = t.vehicle_name_number;
-          if (t.is_default) row.querySelector('input[type="radio"]').checked = true;
-          container.appendChild(row);
-        });
+        populateTransportationGroups(data.transport_details);
       });
   });
 }

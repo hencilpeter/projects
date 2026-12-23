@@ -44,24 +44,6 @@ class Parties(models.Model):
         return f"{self.code}-{self.name}"
 
 
-class Transportation(models.Model):
-    customer = models.ForeignKey(
-        Parties,
-        to_field='code',           # link to Parties.code
-        related_name='transportations',
-        on_delete=models.DO_NOTHING,
-        db_constraint=True,        # keep constraint
-        null=True,                 # optional
-        blank=True,)
-    delivery_place  = models.CharField(max_length=50, blank=True, null=True)
-    transporter_name = models.CharField(max_length=100, null=True, blank=True)
-    transporter_gst = models.CharField(max_length=30, null=True, blank=True)
-    vehicle_name_number = models.CharField(max_length=100, blank=True, null=True)
-    is_default_transport = models.BooleanField(default=False)
-
-    def __str__(self):
-        return f"{self.customer.name} - {self.delivery_place}-{self.transporter_name}-{self.is_default_transport}"
-
 class Materials(models.Model):
     code = models.CharField(max_length=50, unique=True)
     name = models.CharField(max_length=255)
@@ -1531,3 +1513,34 @@ class TransportationDetails(models.Model):
 
     def __str__(self):
         return f"{self.transporter_name} - {self.transportation_type} - {self.delivery_place or ''}"
+
+
+
+class PartyTransportationDetail(models.Model):
+    """Links a customer/party to one or more saved TransportationDetails records."""
+
+    party = models.ForeignKey(
+        Parties,
+        to_field='code',
+        on_delete=models.CASCADE,
+        related_name='party_transportation_details',
+        db_constraint=True,
+    )
+    transportation_detail = models.ForeignKey(
+        TransportationDetails,
+        on_delete=models.CASCADE,
+        related_name='party_links',
+    )
+    is_default_transport = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['party', 'transportation_detail'],
+                name='uniq_party_transportation_detail',
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.party_id} - {self.transportation_detail} - default={self.is_default_transport}"
