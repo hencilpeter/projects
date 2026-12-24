@@ -885,6 +885,7 @@ def invoice_save(request):
             invoice_number = request.POST.get('invoice_number')
             invoice_instance = Invoice.objects.filter(invoice_number=invoice_number).first()
             is_new_invoice = False
+            _prev_no_of_bags = invoice_instance.no_of_bags if invoice_instance else None
             if invoice_instance:
                 form = InvoiceForm(request.POST, instance=invoice_instance)
             else:
@@ -895,6 +896,11 @@ def invoice_save(request):
             if form.is_valid():
 
                 invoice_instance = form.save()   # Creates or updates
+
+                # Preserve No.of Bags when a legacy form post omits the field
+                if not is_new_invoice and 'no_of_bags' not in request.POST:
+                    invoice_instance.no_of_bags = _prev_no_of_bags
+                    invoice_instance.save(update_fields=['no_of_bags'])
 
                 # --- SELECTED TRANSPORTATION DETAILS (Company / Main / Local) ---
                 def _selected_transport(raw_id, expected_type):
