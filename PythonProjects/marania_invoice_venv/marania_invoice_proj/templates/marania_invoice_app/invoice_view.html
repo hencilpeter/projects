@@ -204,7 +204,9 @@
     </tbody>
 
     <tr>
-        <th colspan="3"></th>
+        <th></th>
+        <th style="text-align:left;">{% if invoice.no_of_bags %}NO OF BAGS: {{ invoice.no_of_bags }}{% endif %}</th>
+        <th></th>
         <th class="text-end">{{ invoice.total_quantity }}</th>
         <th></th>
         <th class="text-end">{{ invoice.subtotal }}</th>

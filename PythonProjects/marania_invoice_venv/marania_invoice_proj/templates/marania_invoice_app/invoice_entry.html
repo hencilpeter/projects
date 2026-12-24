@@ -249,6 +249,10 @@
                   <label class="form-label small mb-0">Payment Status</label>
                   {{ invoice_form.payment_status }}
                 </div>
+                <div class="col-md-3">
+                  <label class="form-label small mb-0" for="{{ invoice_form.no_of_bags.id_for_label }}">No.of Bags</label>
+                  {{ invoice_form.no_of_bags }}
+                </div>
               </div>
 
               <!-- Invoice Items Group -->
@@ -502,6 +506,10 @@ function loadInvoice(invoiceNumber) {
         // payment status
         var ps = document.querySelector('select[name="payment_status"]');
         if (ps) ps.value = data.invoice.payment_status || 'Pending';
+
+        // No.of Bags
+        var bagsInput = document.querySelector('input[name="no_of_bags"]');
+        if (bagsInput) bagsInput.value = data.invoice.no_of_bags !== undefined && data.invoice.no_of_bags !== null ? data.invoice.no_of_bags : '';
 
         // transportation selects (party configured details, defaults per type / saved selection)
         populateTransportationDetails(data.invoice.customer_code, {

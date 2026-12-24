@@ -157,6 +157,7 @@ class InvoiceForm(forms.ModelForm):
             'round_off', 		
             'gross_total',
             'payment_status',
+            'no_of_bags',
         ]
 
         widgets = {
@@ -212,6 +213,12 @@ class InvoiceForm(forms.ModelForm):
             }),
             'payment_status': forms.Select(attrs={
                 'class': 'form-control form-control-sm',
+            }),
+            'no_of_bags': forms.NumberInput(attrs={
+                'class': 'form-control form-control-sm',
+                'placeholder': 'No.of Bags',
+                'min': 0,
+                'step': 1,
             }),
         }
             

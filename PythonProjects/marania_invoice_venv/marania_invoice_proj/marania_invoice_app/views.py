@@ -1195,6 +1195,7 @@ def get_invoice_dictonaries(invoice_number):
             "invoice_no": invoice_number,
             "date": invoice_date.strftime("%d-%m-%Y"),
             "financial_year": company_settings.finance_year,
+            "no_of_bags": (_inv_obj.no_of_bags if _inv_obj else None),
             "delivery_note": "",
             "payment_terms": "",
             "reference_no": "",
@@ -1350,7 +1351,8 @@ def get_invoice(request, invoice_number):
             "payment_status": invoice.payment_status,
             "company_transportation_id": invoice.company_transportation_id or "",
             "main_transportation_id": invoice.main_transportation_id or "",
-            "local_transportation_id": invoice.local_transportation_id or ""
+            "local_transportation_id": invoice.local_transportation_id or "",
+            "no_of_bags": invoice.no_of_bags if invoice.no_of_bags is not None else ""
         },
         "items": list(items)
     })

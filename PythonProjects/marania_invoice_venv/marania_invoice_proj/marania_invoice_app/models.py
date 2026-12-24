@@ -365,6 +365,7 @@ class Invoice(models.Model):
     igst_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     round_off = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     gross_total = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    no_of_bags = models.IntegerField(null=True, blank=True)
     payment_status = models.CharField(max_length=20,
         choices=[
             ('Pending', 'Pending'),
