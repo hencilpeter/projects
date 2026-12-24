@@ -832,11 +832,16 @@ function populateTransportationDetails(customer_code, selectedIds, applyToFields
     if (typeDetails.length) {
       wrap.style.display = '';
       sel.disabled = false;
-      let wantedId = selectedIds[cfg.type] ? String(selectedIds[cfg.type]) : '';
-      if (wantedId && !typeDetails.some(function (d) { return String(d.transportation_detail_id) === wantedId; })) {
-        wantedId = '';
-      }
-      if (!wantedId) {
+      const hasExplicitSelection = selectedIds && Object.prototype.hasOwnProperty.call(selectedIds, cfg.type);
+      let wantedId = '';
+      if (hasExplicitSelection) {
+        // Editing a saved invoice: preserve the saved selection, including blank
+        wantedId = selectedIds[cfg.type] ? String(selectedIds[cfg.type]) : '';
+        if (wantedId && !typeDetails.some(function (d) { return String(d.transportation_detail_id) === wantedId; })) {
+          wantedId = '';
+        }
+      } else {
+        // New invoice / customer selected: choose the party default for this type
         const def = typeDetails.find(function (d) { return d.is_default_transport; }) || typeDetails[0];
         wantedId = String(def.transportation_detail_id);
       }
@@ -848,7 +853,11 @@ function populateTransportationDetails(customer_code, selectedIds, applyToFields
     }
   });
 
-  if (applyToFields !== false) {
+  const hasAnySelected = TRANSPORT_SELECT_CONFIG.some(function (cfg) {
+    const sel = document.getElementById(cfg.selectId);
+    return sel && !sel.disabled && sel.value;
+  });
+  if (applyToFields !== false && hasAnySelected) {
     applyTransportationFieldsFromSelection();
   }
 }
