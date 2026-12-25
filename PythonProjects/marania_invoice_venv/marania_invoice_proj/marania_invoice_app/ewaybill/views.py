@@ -529,12 +529,38 @@ def ewaybill_detail(request, ewaybill_no):
             response_pretty = json.dumps(json.loads(ewb.response_json), indent=2)
     except Exception:
         response_pretty = ewb.response_json or ""
+    payload_obj = {}
+    try:
+        if ewb.payload_json:
+            payload_obj = json.loads(ewb.payload_json) or {}
+    except Exception:
+        payload_obj = {}
+
+    # Defaults for the Update Vehicle / Part-B form
+    partb = {
+        "from_place": str(payload_obj.get("fromPlace") or "").strip(),
+        "from_state": payload_obj.get("fromStateCode") or payload_obj.get("actFromStateCode") or "",
+        "trans_mode": "1",
+        "vehicle_no": ewb.vehicle_no or str(payload_obj.get("vehicleNo") or ""),
+        "reason_code": "4" if not (ewb.vehicle_no or ewb.valid_upto) else "1",
+    }
+    _ewb_mode = str(ewb.trans_mode or payload_obj.get("transMode") or "1").strip()
+    partb["trans_mode"] = _ewb_mode if _ewb_mode in ("1", "2", "3", "4") else "1"
+    _config = _get_config()
+    if not partb["from_place"]:
+        _company = CompanySettings.objects.first()
+        partb["from_place"] = (getattr(_company, "company_state", "") if _company else "") or getattr(_config, "default_from_place", "") or ""
+    if not partb["from_state"]:
+        _company = CompanySettings.objects.first()
+        partb["from_state"] = (getattr(_company, "company_state_code", "") if _company else "") or ""
+
     context = {
         "ewb": ewb,
         "logs": EwayBillLog.objects.filter(ewaybill_no=ewaybill_no)[:50],
         "payload_pretty": payload_pretty,
         "response_pretty": response_pretty,
-        "config": _get_config(),
+        "config": _config,
+        "partb": partb,
     }
     return render(request, "marania_invoice_app/ewaybill_detail.html", context)
 
@@ -601,26 +627,121 @@ def ewaybill_update_vehicle(request, ewaybill_no):
     if not ewb:
         messages.error(request, f"E-Way Bill {ewaybill_no} not found.")
         return redirect("ewaybill_list")
+    if ewb.status != "Generated":
+        messages.error(request, f"Vehicle/Part-B can be updated only for an active (Generated) E-Way Bill. Current status: {ewb.status}.")
+        return redirect("ewaybill_detail", ewaybill_no=ewaybill_no)
     config = _get_config()
+
+    # Collect and validate the Update Vehicle / Part-B inputs against the
+    # gstinapi.in / NIC Update Part-B requirements before calling the API.
+    from_place = (request.POST.get("from_place") or "").strip()
+    from_state_raw = (request.POST.get("from_state") or "").strip()
+    reason_code = (request.POST.get("reason_code") or "4").strip()
+    reason_remark = (request.POST.get("reason_remark") or "").strip()
+    trans_mode = (request.POST.get("trans_mode") or ewb.trans_mode or "1").strip()
+    if trans_mode not in ("1", "2", "3", "4"):
+        trans_mode = "1"
+    vehicle_no = clean_vehicle_no(request.POST.get("vehicle_no") or "")
+    trans_doc_no = (request.POST.get("trans_doc_no") or "").strip()
+    trans_doc_date_raw = (request.POST.get("trans_doc_date") or "").strip()
+
+    errors = []
+    if not from_place:
+        errors.append("From Place is required.")
+    elif len(from_place) > 50:
+        errors.append("From Place must be 50 characters or fewer.")
+
+    from_state = None
+    if not from_state_raw:
+        errors.append("From State Code is required.")
+    else:
+        try:
+            from_state = int(from_state_raw)
+            if not (1 <= from_state <= 99):
+                errors.append("From State Code must be a valid NIC state code (1-99).")
+        except (TypeError, ValueError):
+            errors.append("From State Code must be a numeric NIC state code.")
+
+    if reason_code not in ("1", "2", "3", "4"):
+        errors.append("Reason Code must be 1, 2, 3 or 4.")
+    if len(reason_remark) > 50:
+        errors.append("Remark must be 50 characters or fewer.")
+    if reason_code == "3" and not reason_remark:
+        errors.append("Remark is required when Reason Code is 3 (Others).")
+
+    if trans_mode == "1":
+        if not vehicle_no:
+            errors.append("Vehicle No is required for Road transport.")
+        elif not (7 <= len(vehicle_no) <= 15):
+            errors.append("Vehicle No must be 7 to 15 alphanumeric characters.")
+    else:
+        if not trans_doc_no:
+            errors.append("Transport Doc No is required for Rail/Air/Ship transport.")
+        elif len(trans_doc_no) > 15:
+            errors.append("Transport Doc No must be 15 characters or fewer.")
+        if not trans_doc_date_raw:
+            errors.append("Transport Doc Date is required for Rail/Air/Ship transport.")
+
+    trans_doc_date = ""
+    if trans_doc_date_raw:
+        # Accept yyyy-mm-dd from the HTML date input and normalise to dd/mm/yyyy
+        _date_text = trans_doc_date_raw
+        if "-" in _date_text:
+            _parts = _date_text.split("-")
+            if len(_parts) == 3 and len(_parts[0]) == 4:
+                _date_text = f"{_parts[2]}/{_parts[1]}/{_parts[0]}"
+        try:
+            trans_doc_date = datetime.strptime(_date_text, "%d/%m/%Y").strftime("%d/%m/%Y")
+        except ValueError:
+            errors.append("Transport Doc Date must be a valid date in dd/mm/yyyy format.")
+
+    if errors:
+        error_message = " ".join(errors)
+        ewb.last_error_code = "PARTB_VALIDATION_ERROR"
+        ewb.last_error_message = error_message
+        ewb.save()
+        _write_log(
+            "update_vehicle", request, False,
+            invoice_number=ewb.invoice_number, ewaybill_no=ewaybill_no,
+            error_code="PARTB_VALIDATION_ERROR", message=error_message,
+            request_body={
+                "ewaybill_no": ewaybill_no,
+                "from_place": from_place,
+                "from_state": from_state_raw,
+                "reason_code": reason_code,
+                "reason_remark": reason_remark,
+                "trans_mode": trans_mode,
+                "vehicle_no": vehicle_no,
+                "trans_doc_no": trans_doc_no,
+                "trans_doc_date": trans_doc_date_raw,
+            },
+        )
+        messages.error(request, f"Update vehicle failed: {error_message}")
+        return redirect("ewaybill_detail", ewaybill_no=ewaybill_no)
+
     data = {
-        "vehicle_no": clean_vehicle_no(request.POST.get("vehicle_no") or ""),
-        "from_place": (request.POST.get("from_place") or "").strip(),
-        "from_state": (request.POST.get("from_state") or "").strip(),
-        "reason_code": (request.POST.get("reason_code") or "4").strip(),
-        "reason_remark": (request.POST.get("reason_remark") or "").strip(),
-        "trans_mode": (request.POST.get("trans_mode") or "1").strip(),
-        "trans_doc_no": (request.POST.get("trans_doc_no") or "").strip(),
-        "trans_doc_date": (request.POST.get("trans_doc_date") or "").strip(),
+        "from_place": from_place,
+        "from_state": from_state,
+        "reason_code": reason_code,
+        "trans_mode": trans_mode,
     }
-    # Clean empty optional fields
-    data = {k: v for k, v in data.items() if v not in ("", None)}
+    if reason_remark:
+        data["reason_remark"] = reason_remark
+    if trans_mode == "1":
+        # vehicle_no is required for road and not sent for rail/air/ship
+        data["vehicle_no"] = vehicle_no
+    if trans_doc_no:
+        data["trans_doc_no"] = trans_doc_no
+    if trans_doc_date:
+        data["trans_doc_date"] = trans_doc_date
     req_body = dict(data, ewaybill_no=ewaybill_no)
     try:
         resp, status = client.update_vehicle(config, ewaybill_no, data)
-        if data.get("vehicle_no"):
-            ewb.vehicle_no = data["vehicle_no"]
-        if resp.get("valid_upto"):
-            ewb.valid_upto = str(resp.get("valid_upto"))
+        ewb.vehicle_no = data.get("vehicle_no") or ""
+        ewb.trans_mode = trans_mode
+        _valid_upto = resp.get("valid_upto") or resp.get("validUpto")
+        if _valid_upto:
+            ewb.valid_upto = str(_valid_upto)
         ewb.response_json = _json_snippet(resp)
         ewb.last_error_code = None
         ewb.last_error_message = None
@@ -632,6 +753,9 @@ def ewaybill_update_vehicle(request, ewaybill_no):
         )
         messages.success(request, f"Vehicle updated for E-Way Bill {ewaybill_no}.")
     except EwayBillError as exc:
+        ewb.last_error_code = (str(exc.code) if exc.code else "")[:100] or None
+        ewb.last_error_message = exc.message
+        ewb.save()
         _log_error("update_vehicle", request, exc, invoice_number=ewb.invoice_number, ewaybill_no=ewaybill_no, request_body=req_body)
         messages.error(request, f"Update vehicle failed: {exc.message}" + (f" (code {exc.code})" if exc.code else ""))
     return redirect("ewaybill_detail", ewaybill_no=ewaybill_no)
@@ -643,17 +767,46 @@ def ewaybill_cancel(request, ewaybill_no):
     if not ewb:
         messages.error(request, f"E-Way Bill {ewaybill_no} not found.")
         return redirect("ewaybill_list")
+    if ewb.status != "Generated":
+        messages.error(request, f"Only an active (Generated) E-Way Bill can be cancelled. Current status: {ewb.status}.")
+        return redirect("ewaybill_detail", ewaybill_no=ewaybill_no)
     config = _get_config()
+    cancel_reason_code = (request.POST.get("cancel_reason_code") or "").strip()
+    cancel_remark = (request.POST.get("cancel_remark") or "").strip()
+
+    errors = []
+    if cancel_reason_code and cancel_reason_code not in ("1", "2", "3", "4"):
+        errors.append("Cancel Reason Code must be 1 (Duplicate), 2 (Order Cancelled), 3 (Data Entry Mistake) or 4 (Others).")
+    if len(cancel_remark) > 100:
+        errors.append("Cancel Remark must be 100 characters or fewer.")
+
     data = {}
-    if request.POST.get("cancel_reason_code"):
-        data["cancel_reason_code"] = request.POST.get("cancel_reason_code").strip()
-    if request.POST.get("cancel_remark"):
-        data["cancel_remark"] = request.POST.get("cancel_remark").strip()
+    if cancel_reason_code:
+        data["cancel_reason_code"] = cancel_reason_code
+    if cancel_remark:
+        data["cancel_remark"] = cancel_remark
     req_body = dict(data, ewaybill_no=ewaybill_no)
+
+    if errors:
+        error_message = " ".join(errors)
+        ewb.last_error_code = "CANCEL_VALIDATION_ERROR"
+        ewb.last_error_message = error_message
+        ewb.save()
+        _write_log(
+            "cancel", request, False,
+            invoice_number=ewb.invoice_number, ewaybill_no=ewaybill_no,
+            error_code="CANCEL_VALIDATION_ERROR", message=error_message,
+            request_body=req_body,
+        )
+        messages.error(request, f"Cancel failed: {error_message}")
+        return redirect("ewaybill_detail", ewaybill_no=ewaybill_no)
+
     try:
         resp, status = client.cancel_ewaybill(config, ewaybill_no, data)
         ewb.status = "Cancelled"
         ewb.response_json = _json_snippet(resp)
+        ewb.last_error_code = None
+        ewb.last_error_message = None
         ewb.save()
         _write_log(
             "cancel", request, True, invoice_number=ewb.invoice_number, ewaybill_no=ewaybill_no,
@@ -662,6 +815,9 @@ def ewaybill_cancel(request, ewaybill_no):
         )
         messages.success(request, f"E-Way Bill {ewaybill_no} cancelled.")
     except EwayBillError as exc:
+        ewb.last_error_code = (str(exc.code) if exc.code else "")[:100] or None
+        ewb.last_error_message = exc.message
+        ewb.save()
         _log_error("cancel", request, exc, invoice_number=ewb.invoice_number, ewaybill_no=ewaybill_no, request_body=req_body)
         messages.error(request, f"Cancel failed: {exc.message}" + (f" (code {exc.code})" if exc.code else ""))
     return redirect("ewaybill_detail", ewaybill_no=ewaybill_no)
@@ -673,25 +829,65 @@ def ewaybill_close(request, ewaybill_no):
     if not ewb:
         messages.error(request, f"E-Way Bill {ewaybill_no} not found.")
         return redirect("ewaybill_list")
-    config = _get_config()
-    closure_date = (request.POST.get("closure_date") or "").strip()
-    remarks = (request.POST.get("remarks") or "").strip()
-    if not closure_date:
-        messages.error(request, "Closure date is required (dd/mm/yyyy or yyyy-mm-dd).")
+    if ewb.status != "Generated":
+        messages.error(request, f"Only an active (Generated) E-Way Bill can be closed. Current status: {ewb.status}.")
         return redirect("ewaybill_detail", ewaybill_no=ewaybill_no)
-    # Accept yyyy-mm-dd from HTML date input and convert to dd/mm/yyyy
-    if "-" in closure_date:
-        parts = closure_date.split("-")
-        if len(parts) == 3 and len(parts[0]) == 4:
-            closure_date = f"{parts[2]}/{parts[1]}/{parts[0]}"
-    data = {"closure_date": closure_date}
+    config = _get_config()
+    closure_date_raw = (request.POST.get("closure_date") or "").strip()
+    remarks = (request.POST.get("remarks") or "").strip()
+
+    errors = []
+    closure_date = ""
+    if not closure_date_raw:
+        errors.append("Closure Date is required.")
+    else:
+        # Accept yyyy-mm-dd from the HTML date input and normalise to dd/MM/yyyy
+        _date_text = closure_date_raw
+        if "-" in _date_text:
+            _parts = _date_text.split("-")
+            if len(_parts) == 3 and len(_parts[0]) == 4:
+                _date_text = f"{_parts[2]}/{_parts[1]}/{_parts[0]}"
+        try:
+            closure_date = datetime.strptime(_date_text, "%d/%m/%Y").strftime("%d/%m/%Y")
+        except ValueError:
+            errors.append("Closure Date must be a valid date in dd/mm/yyyy format.")
+
+    if not remarks:
+        errors.append("Remarks is required when closing an E-Way Bill.")
+    elif len(remarks) > 100:
+        errors.append("Remarks must be 100 characters or fewer.")
+
+    data = {}
+    if closure_date:
+        data["closure_date"] = closure_date
     if remarks:
         data["remarks"] = remarks
     req_body = dict(data, ewaybill_no=ewaybill_no)
+
+    if errors:
+        error_message = " ".join(errors)
+        ewb.last_error_code = "CLOSE_VALIDATION_ERROR"
+        ewb.last_error_message = error_message
+        ewb.save()
+        _write_log(
+            "close", request, False,
+            invoice_number=ewb.invoice_number, ewaybill_no=ewaybill_no,
+            error_code="CLOSE_VALIDATION_ERROR", message=error_message,
+            request_body={
+                "ewaybill_no": ewaybill_no,
+                "closure_date": closure_date_raw,
+                "remarks": remarks,
+            },
+        )
+        messages.error(request, f"Close failed: {error_message}")
+        return redirect("ewaybill_detail", ewaybill_no=ewaybill_no)
+
     try:
         resp, status = client.close_ewaybill(config, ewaybill_no, data)
         ewb.status = "Closed"
         ewb.response_json = _json_snippet(resp)
+        ewb.last_error_code = None
+        ewb.last_error_message = None
         ewb.save()
         _write_log(
             "close", request, True, invoice_number=ewb.invoice_number, ewaybill_no=ewaybill_no,
@@ -700,6 +896,9 @@ def ewaybill_close(request, ewaybill_no):
         )
         messages.success(request, f"E-Way Bill {ewaybill_no} closed.")
     except EwayBillError as exc:
+        ewb.last_error_code = (str(exc.code) if exc.code else "")[:100] or None
+        ewb.last_error_message = exc.message
+        ewb.save()
         _log_error("close", request, exc, invoice_number=ewb.invoice_number, ewaybill_no=ewaybill_no, request_body=req_body)
         messages.error(request, f"Close failed: {exc.message}" + (f" (code {exc.code})" if exc.code else ""))
     return redirect("ewaybill_detail", ewaybill_no=ewaybill_no)
@@ -722,6 +921,12 @@ def ewaybill_refresh(request, ewaybill_no):
             ewb.status = status_map[nic_status]
         if details.get("validUpto"):
             ewb.valid_upto = str(details.get("validUpto"))
+        if details.get("vehicleNo"):
+            ewb.vehicle_no = clean_vehicle_no(str(details.get("vehicleNo")))
+        if details.get("vehicleType"):
+            ewb.vehicle_type = str(details.get("vehicleType"))
+        if details.get("transMode"):
+            ewb.trans_mode = str(details.get("transMode"))
         ewb.response_json = _json_snippet(resp)
         ewb.save()
         _write_log(

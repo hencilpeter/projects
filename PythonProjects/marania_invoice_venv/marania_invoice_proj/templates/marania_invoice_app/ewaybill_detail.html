@@ -69,51 +69,60 @@
       </h2>
       <div id="collapseVehicle" class="accordion-collapse collapse" data-bs-parent="#ewayActions">
         <div class="accordion-body">
-          <form method="POST" action="{% url 'ewaybill_update_vehicle' ewb.ewaybill_no %}" class="row g-2">
+          <form method="POST" action="{% url 'ewaybill_update_vehicle' ewb.ewaybill_no %}" class="row g-2" id="partbForm">
             {% csrf_token %}
             <div class="col-md-3">
-              <label class="form-label">Vehicle No</label>
-              <input type="text" name="vehicle_no" class="form-control form-control-sm" value="{{ ewb.vehicle_no|default:'' }}" placeholder="e.g. TN48CX3297">
+              <label class="form-label">Vehicle No <span class="text-muted">(required for Road)</span></label>
+              <input type="text" name="vehicle_no" id="partb_vehicle_no" class="form-control form-control-sm"
+                     value="{{ partb.vehicle_no|default:'' }}" placeholder="e.g. TN48CX3297"
+                     minlength="7" maxlength="15" autocomplete="off">
             </div>
             <div class="col-md-3">
               <label class="form-label">From Place</label>
-              <input type="text" name="from_place" class="form-control form-control-sm" placeholder="Current place">
+              <input type="text" name="from_place" class="form-control form-control-sm"
+                     value="{{ partb.from_place|default:'' }}" placeholder="Current place" maxlength="50" required>
             </div>
             <div class="col-md-2">
               <label class="form-label">From State Code</label>
-              <input type="text" name="from_state" class="form-control form-control-sm" placeholder="e.g. 33">
+              <input type="number" name="from_state" class="form-control form-control-sm"
+                     value="{{ partb.from_state|default:'' }}" placeholder="e.g. 33" min="1" max="99" required>
             </div>
             <div class="col-md-2">
               <label class="form-label">Reason Code</label>
-              <select name="reason_code" class="form-select form-select-sm">
-                <option value="4">4 - First Time</option>
-                <option value="1">1 - Break Down</option>
-                <option value="2">2 - Transhipment</option>
-                <option value="3">3 - Others</option>
+              <select name="reason_code" class="form-select form-select-sm" required>
+                <option value="4" {% if partb.reason_code == '4' %}selected{% endif %}>4 - First Time</option>
+                <option value="1" {% if partb.reason_code == '1' %}selected{% endif %}>1 - Break Down</option>
+                <option value="2" {% if partb.reason_code == '2' %}selected{% endif %}>2 - Transhipment</option>
+                <option value="3" {% if partb.reason_code == '3' %}selected{% endif %}>3 - Others</option>
               </select>
             </div>
             <div class="col-md-2">
               <label class="form-label">Transit Mode</label>
-              <select name="trans_mode" class="form-select form-select-sm">
-                <option value="1">1 - Road</option>
-                <option value="2">2 - Rail</option>
-                <option value="3">3 - Air</option>
-                <option value="4">4 - Ship</option>
+              <select name="trans_mode" id="partb_trans_mode" class="form-select form-select-sm" required>
+                <option value="1" {% if partb.trans_mode == '1' %}selected{% endif %}>1 - Road</option>
+                <option value="2" {% if partb.trans_mode == '2' %}selected{% endif %}>2 - Rail</option>
+                <option value="3" {% if partb.trans_mode == '3' %}selected{% endif %}>3 - Air</option>
+                <option value="4" {% if partb.trans_mode == '4' %}selected{% endif %}>4 - Ship</option>
               </select>
             </div>
             <div class="col-md-6">
-              <label class="form-label">Remark</label>
-              <input type="text" name="reason_remark" class="form-control form-control-sm">
+              <label class="form-label">Remark <span class="text-muted">(required for Reason Code 3, max 50 chars)</span></label>
+              <input type="text" name="reason_remark" class="form-control form-control-sm" maxlength="50">
             </div>
             <div class="col-md-3">
-              <label class="form-label">Transport Doc No</label>
-              <input type="text" name="trans_doc_no" class="form-control form-control-sm">
+              <label class="form-label">Transport Doc No <span class="text-muted" id="trans_doc_required_hint"></span></label>
+              <input type="text" name="trans_doc_no" id="partb_trans_doc_no" class="form-control form-control-sm"
+                     maxlength="15" placeholder="For Rail/Air/Ship">
             </div>
             <div class="col-md-3">
-              <label class="form-label">Transport Doc Date</label>
-              <input type="text" name="trans_doc_date" class="form-control form-control-sm" placeholder="dd/mm/yyyy">
+              <label class="form-label">Transport Doc Date <span class="text-muted" id="trans_doc_date_hint"></span></label>
+              <input type="date" name="trans_doc_date" id="partb_trans_doc_date" class="form-control form-control-sm">
             </div>
             <div class="col-12">
+              <div class="form-text mb-2">
+                For Rail/Air/Ship, Transport Doc No and Date are required and Vehicle No is not sent.
+                For Road, Vehicle No is required; Transport Doc No/Date are optional.
+              </div>
               <button type="submit" class="btn btn-sm btn-primary">Update Vehicle</button>
             </div>
           </form>
@@ -138,10 +147,15 @@
             </div>
             <div class="col-md-6">
               <label class="form-label">Remarks</label>
-              <input type="text" name="remarks" class="form-control form-control-sm" placeholder="Optional">
+              <input type="text" name="remarks" class="form-control form-control-sm" placeholder="Delivery / closure remark" maxlength="100" required>
             </div>
             <div class="col-md-3 d-flex align-items-end">
               <button type="submit" class="btn btn-sm btn-secondary w-100">Close E-Way Bill</button>
+            </div>
+            <div class="col-12">
+              <div class="form-text mb-0">
+                Use Close after goods delivery is completed (closure date should be the delivery date). Use Cancel instead if the E-Way Bill was issued incorrectly.
+              </div>
             </div>
           </form>
         </div>
@@ -157,18 +171,29 @@
       <div id="collapseCancel" class="accordion-collapse collapse" data-bs-parent="#ewayActions">
         <div class="accordion-body">
           <form method="POST" action="{% url 'ewaybill_cancel' ewb.ewaybill_no %}" class="row g-2"
-                onsubmit="return confirm('Cancel this E-Way Bill on the government portal?');">
+                onsubmit="return confirm('Cancel this E-Way Bill on the government portal? This cannot be undone.');">
             {% csrf_token %}
             <div class="col-md-4">
               <label class="form-label">Cancel Reason Code <span class="text-muted">(optional)</span></label>
-              <input type="text" name="cancel_reason_code" class="form-control form-control-sm" placeholder="Portal default if blank">
+              <select name="cancel_reason_code" class="form-select form-select-sm">
+                <option value="">Portal default (2 - Order Cancelled)</option>
+                <option value="1">1 - Duplicate</option>
+                <option value="2">2 - Order Cancelled</option>
+                <option value="3">3 - Data Entry Mistake</option>
+                <option value="4">4 - Others</option>
+              </select>
             </div>
             <div class="col-md-5">
-              <label class="form-label">Cancel Remark</label>
-              <input type="text" name="cancel_remark" class="form-control form-control-sm">
+              <label class="form-label">Cancel Remark <span class="text-muted">(optional)</span></label>
+              <input type="text" name="cancel_remark" class="form-control form-control-sm" maxlength="100">
             </div>
             <div class="col-md-3 d-flex align-items-end">
               <button type="submit" class="btn btn-sm btn-danger w-100">Cancel E-Way Bill</button>
+            </div>
+            <div class="col-12">
+              <div class="form-text mb-0">
+                The generator can cancel an E-Way Bill only within 24 hours of generation. Once cancelled, it cannot be restored.
+              </div>
             </div>
           </form>
         </div>
@@ -232,4 +257,26 @@
     </div>
   </div>
 </main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var mode = document.getElementById('partb_trans_mode');
+  var vehicle = document.getElementById('partb_vehicle_no');
+  var docNo = document.getElementById('partb_trans_doc_no');
+  var docDate = document.getElementById('partb_trans_doc_date');
+  if (!mode || !vehicle || !docNo || !docDate) return;
+
+  function syncPartBFields() {
+    var isRoad = mode.value === '1';
+    vehicle.disabled = !isRoad;
+    vehicle.required = isRoad;
+    docNo.required = !isRoad;
+    docDate.required = !isRoad;
+  }
+  mode.addEventListener('change', syncPartBFields);
+  syncPartBFields();
+})();
+</script>
 {% endblock %}
