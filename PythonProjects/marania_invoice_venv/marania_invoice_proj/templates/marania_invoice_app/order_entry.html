@@ -2126,30 +2126,22 @@ if (orderTable) {
             totalBags += isBag ? qty : (weight / bagW);
             var price = parseFloat(o.unit_price) || 0;
             var gstRate = parseFloat(o.gst_rate) || 0;
-            var actual = qty * price;
-            var gst = 0;
+            // Unit price is per kg: convert Bag quantity to kg using default bag weight.
+            var gross = weight * price;
+            var baseAmount, gst;
             if (o.is_gst_included) {
-                gst = gstRate > 0 ? actual - (actual / (1 + gstRate / 100)) : 0;
+                // Unit price already includes GST: back-calculate taxable amount and GST.
+                baseAmount = gstRate > 0 ? gross / (1 + gstRate / 100) : gross;
+                gst = gross - baseAmount;
             } else {
-                gst = actual * (gstRate / 100);
+                // Unit price excludes GST: add GST on top.
+                baseAmount = gross;
+                gst = gross * (gstRate / 100);
             }
-            totalActual += actual;
+            totalActual += baseAmount;
             totalGst += gst;
         });
-        var grand = totalActual + (function() {
-            // If any row is GST-included, its actual already includes GST — keep simple: add only non-included GST
-            // Recompute grand correctly per-row below
-            return 0;
-        })();
-        // Recompute grand row-by-row for correctness
-        grand = 0;
-        visibleOrders.forEach(function(o) {
-            var qty = parseFloat(o.quantity) || 0;
-            var price = parseFloat(o.unit_price) || 0;
-            var gstRate = parseFloat(o.gst_rate) || 0;
-            var actual = qty * price;
-            grand += o.is_gst_included ? actual : actual + actual * (gstRate / 100);
-        });
+        var grand = totalActual + totalGst;
         document.getElementById('order-summary-filtered').textContent = filteredCount;
         document.getElementById('order-summary-weight').textContent = totalWeight.toFixed(2) + ' kg';
         document.getElementById('order-summary-bags').textContent = Math.round(totalBags * 100) / 100;
