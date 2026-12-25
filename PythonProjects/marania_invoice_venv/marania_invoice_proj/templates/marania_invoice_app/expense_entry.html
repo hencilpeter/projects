@@ -190,8 +190,6 @@
           <div class="text-center">
             <button type="button" class="btn btn-info me-2" onclick="addToCart()">Add to Cart</button>
             <button type="button" class="btn btn-warning me-2" onclick="submitCart()">Submit Cart</button>
-            <button type="button" class="btn btn-success me-2" onclick="submitOrder()">Submit Expense</button>
-            <button type="button" class="btn btn-primary me-2" onclick="submitAll()">Submit All</button>
             <button type="reset" class="btn btn-secondary" onclick="resetForm()">Clear</button>
             <button type="button" class="btn btn-outline-primary btn-sm ms-2" onclick="viewList()">View List</button>
           </div>
@@ -529,33 +527,6 @@ function resetForm() {
 function submitCart() {
     if (draftEntries.length === 0) { alert('Cart is empty'); return; }
     document.getElementById('drafts_data').value = JSON.stringify(draftEntries);
-    document.getElementById('expenseFormTag').submit();
-}
-
-function submitOrder() {
-    var entry = getFormData();
-    if (!entry.expense_amount || parseFloat(entry.expense_amount) <= 0) { alert('Expense Amount is required'); return; }
-    document.getElementById('drafts_data').value = JSON.stringify([entry]);
-    document.getElementById('expenseFormTag').submit();
-}
-
-function submitAll() {
-    if (draftEntries.length === 0) {
-        var entry = getFormData();
-        if (entry.expense_amount && parseFloat(entry.expense_amount) > 0) {
-            document.getElementById('drafts_data').value = JSON.stringify([entry]);
-            document.getElementById('expenseFormTag').submit();
-            return;
-        }
-        alert('Cart is empty and form is incomplete');
-        return;
-    }
-    var current = getFormData();
-    var all = draftEntries.slice();
-    if (current.expense_amount && parseFloat(current.expense_amount) > 0) {
-        all.push(current);
-    }
-    document.getElementById('drafts_data').value = JSON.stringify(all);
     document.getElementById('expenseFormTag').submit();
 }
 

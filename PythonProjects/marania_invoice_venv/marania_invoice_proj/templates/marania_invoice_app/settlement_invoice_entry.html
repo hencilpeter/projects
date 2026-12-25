@@ -78,8 +78,6 @@
           <div class="text-center">
             <button type="button" class="btn btn-info me-2" onclick="addToCart()">Add to Cart</button>
             <button type="button" class="btn btn-warning me-2" onclick="submitCart()">Submit Cart</button>
-            <button type="button" class="btn btn-success me-2" onclick="submitDirect()">Submit</button>
-            <button type="button" class="btn btn-primary me-2" onclick="submitAll()">Submit All</button>
             <button type="reset" class="btn btn-secondary" onclick="resetForm()">Clear</button>
           </div>
 
@@ -273,32 +271,10 @@ function resetForm() {
     editingId = null;
 }
 
-function submitDirect() {
-    var entry = getFormData();
-    if (!entry.amount || parseFloat(entry.amount) <= 0) { alert('Amount is required'); return; }
-    if (!entry.customer_code) { alert('Customer is required'); return; }
-    var form = document.getElementById('settlementFormTag');
-    document.getElementById('drafts_data').value = JSON.stringify([entry]);
-    form.submit();
-}
-
 function submitCart() {
     if (draftEntries.length === 0) { alert('No drafts to submit'); return; }
     var form = document.getElementById('settlementFormTag');
     document.getElementById('drafts_data').value = JSON.stringify(draftEntries);
-    form.submit();
-}
-
-function submitAll() {
-    var entry = getFormData();
-    var allEntries = [];
-    if (entry.amount && parseFloat(entry.amount) > 0 && entry.customer_code) {
-        allEntries.push(entry);
-    }
-    allEntries = allEntries.concat(draftEntries);
-    if (allEntries.length === 0) { alert('No data to submit'); return; }
-    var form = document.getElementById('settlementFormTag');
-    document.getElementById('drafts_data').value = JSON.stringify(allEntries);
     form.submit();
 }
 
