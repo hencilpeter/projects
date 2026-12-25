@@ -3,6 +3,19 @@
 {% block title %}Invoice Aging Report{% endblock %}
 
 {% block main %}
+<style>
+#aging-table th { white-space: nowrap; }
+#aging-table th input.filter-input,
+#aging-table th select.filter-select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 2px 4px;
+  font-size: 0.78rem;
+  margin-bottom: 2px;
+}
+#aging-filter-row th { vertical-align: top; }
+#aging-filter-row .dropdown-menu { min-width: 200px; }
+</style>
 <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
   <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
     <h1 class="h2">Invoice Aging Report</h1>
@@ -163,8 +176,12 @@
       </div>
 
       <!-- Report Table -->
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="text-muted" style="font-size:0.78rem;">Use the row below the headers to filter the table. Customer and Projected Coverage allow multiple selections.</span>
+        <button type="button" class="btn btn-sm btn-warning" id="clear-aging-filters">Clear Filters</button>
+      </div>
       <div class="table-responsive">
-        <table class="table table-striped table-hover align-middle">
+        <table class="table table-striped table-hover align-middle" id="aging-table">
           <thead class="table-dark">
             <tr>
               <th>Reference #</th>
@@ -180,11 +197,71 @@
               <th>Age Bucket</th>
               <th>Projected Coverage</th>
             </tr>
+            <tr id="aging-filter-row">
+              <th><input class="filter-input" placeholder="Reference #"></th>
+              <th><input class="filter-input" placeholder="Date (YYYY-MM-DD)"></th>
+              <th>
+                <div class="dropdown">
+                  <button class="btn btn-sm btn-outline-light dropdown-toggle w-100" type="button"
+                          id="customerFilterBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside"
+                          aria-expanded="false" style="text-align:left;font-size:0.78rem;">
+                    Customer <span id="customer-filter-count">(0)</span>
+                  </button>
+                  <ul class="dropdown-menu p-2" aria-labelledby="customerFilterBtn" style="max-height:250px;overflow-y:auto;min-width:220px;">
+                    {% for c in customer_options %}
+                    <li><label class="dropdown-item px-1" style="white-space:normal;"><input type="checkbox" class="customer-filter-checkbox" value="{{ c.code }}"> {{ c.code }}-{{ c.name }}</label></li>
+                    {% empty %}
+                    <li><span class="dropdown-item-text text-muted small">No customers</span></li>
+                    {% endfor %}
+                  </ul>
+                </div>
+              </th>
+              <th>
+                <select class="filter-select">
+                  <option value="">All Types</option>
+                  <option value="Opening Balance">Opening Balance</option>
+                  <option value="Invoice">Invoice</option>
+                  <option value="Expense">Expense</option>
+                  <option value="Settlement">Settlement</option>
+                  <option value="Adjustment (Dr)">Adjustment (Dr)</option>
+                </select>
+              </th>
+              <th><input class="filter-input" placeholder="Gross Total"></th>
+              <th><input class="filter-input" placeholder="Allocated"></th>
+              <th><input class="filter-input" placeholder="Outstanding"></th>
+              <th><input class="filter-input" placeholder="Credit"></th>
+              <th><input class="filter-input" placeholder="Remaining"></th>
+              <th><input class="filter-input" placeholder="Age Days"></th>
+              <th>
+                <select class="filter-select">
+                  <option value="">All Buckets</option>
+                  <option value="0-30 Days">0-30 Days</option>
+                  <option value="31-60 Days">31-60 Days</option>
+                  <option value="61-90 Days">61-90 Days</option>
+                  <option value="91-120 Days">91-120 Days</option>
+                  <option value="120+ Days">120+ Days</option>
+                </select>
+              </th>
+              <th>
+                <div class="dropdown">
+                  <button class="btn btn-sm btn-outline-light dropdown-toggle w-100" type="button"
+                          id="coverageFilterBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside"
+                          aria-expanded="false" style="text-align:left;font-size:0.78rem;">
+                    Coverage <span id="coverage-filter-count">(0)</span>
+                  </button>
+                  <ul class="dropdown-menu p-2" aria-labelledby="coverageFilterBtn">
+                    <li><label class="dropdown-item px-1"><input type="checkbox" class="coverage-filter-checkbox" value="full"> Covered (projected)</label></li>
+                    <li><label class="dropdown-item px-1"><input type="checkbox" class="coverage-filter-checkbox" value="partial"> Partial (projected)</label></li>
+                    <li><label class="dropdown-item px-1"><input type="checkbox" class="coverage-filter-checkbox" value="none"> Not covered (&mdash;)</label></li>
+                  </ul>
+                </div>
+              </th>
+            </tr>
           </thead>
           <tbody>
             {% if grouped_data %}
               {% for group_name, items in grouped_data.items %}
-                <tr class="table-secondary">
+                <tr class="table-secondary aging-group-row">
                   <td colspan="12">
                     <strong>{{ group_name }}</strong> ({{ items|length }} items)
                     {% if group_by == 'customer' %}
@@ -202,7 +279,7 @@
                   </td>
                 </tr>
                 {% for item in items %}
-                <tr class="{% if item.coverage == 'full' %}table-success{% elif item.coverage == 'partial' %}table-warning{% endif %}">
+                <tr class="aging-item-row {% if item.coverage == 'full' %}table-success{% elif item.coverage == 'partial' %}table-warning{% endif %}" data-coverage="{{ item.coverage }}" data-customer="{{ item.customer_code }}">
                   <td>{{ item.invoice_number }}</td>
                   <td>{{ item.invoice_date|date:"Y-m-d" }}</td>
                   <td>{{ item.customer_code }}-{{ item.customer_name }}</td>
@@ -248,7 +325,7 @@
               {% endfor %}
             {% else %}
               {% for item in aging_data %}
-              <tr class="{% if item.coverage == 'full' %}table-success{% elif item.coverage == 'partial' %}table-warning{% endif %}">
+              <tr class="aging-item-row {% if item.coverage == 'full' %}table-success{% elif item.coverage == 'partial' %}table-warning{% endif %}" data-coverage="{{ item.coverage }}" data-customer="{{ item.customer_code }}">
                 <td>{{ item.invoice_number }}</td>
                 <td>{{ item.invoice_date|date:"Y-m-d" }}</td>
                 <td>{{ item.customer_code }}-{{ item.customer_name }}</td>
@@ -370,5 +447,99 @@ function exportColumnsChanged() {
 function exportReport(format) {
   window.location.href = buildReportQuery({export: format});
 }
+
+(function () {
+  var table = document.getElementById('aging-table');
+  var filterRow = document.getElementById('aging-filter-row');
+  if (!table || !filterRow) return;
+  var tbody = table.querySelector('tbody');
+  if (!tbody) return;
+  var filterCells = Array.prototype.slice.call(filterRow.querySelectorAll('th'));
+
+  function normalizeText(value) {
+    return (value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  function applyAgingFilters() {
+    var filters = filterCells.map(function (th, index) {
+      if (index === 2 || index === 11) return '';
+      var el = th.querySelector('input.filter-input, select.filter-select');
+      return el ? normalizeText(el.value) : '';
+    });
+    var selectedCustomers = Array.prototype.slice
+      .call(document.querySelectorAll('.customer-filter-checkbox:checked'))
+      .map(function (cb) { return (cb.value || '').trim().toLowerCase(); });
+    var customerCountEl = document.getElementById('customer-filter-count');
+    if (customerCountEl) customerCountEl.textContent = '(' + selectedCustomers.length + ')';
+    var selectedCoverage = Array.prototype.slice
+      .call(document.querySelectorAll('.coverage-filter-checkbox:checked'))
+      .map(function (cb) { return cb.value.toLowerCase(); });
+    var countEl = document.getElementById('coverage-filter-count');
+    if (countEl) countEl.textContent = '(' + selectedCoverage.length + ')';
+
+    tbody.querySelectorAll('tr.aging-item-row').forEach(function (row) {
+      var cells = row.querySelectorAll('td');
+      var show = true;
+      filters.forEach(function (filter, index) {
+        if (!filter) return;
+        if (!cells[index]) { show = false; return; }
+        var cellText = normalizeText(cells[index].textContent);
+        var el = filterCells[index] ? filterCells[index].querySelector('input.filter-input, select.filter-select') : null;
+        var isSelect = el && el.tagName === 'SELECT';
+        if (isSelect) {
+          if (cellText !== filter) show = false;
+        } else if (cellText.indexOf(filter) === -1) {
+          show = false;
+        }
+      });
+      if (show && selectedCustomers.length > 0) {
+        var customerCode = (row.getAttribute('data-customer') || '').trim().toLowerCase();
+        if (selectedCustomers.indexOf(customerCode) === -1) show = false;
+      }
+      if (show && selectedCoverage.length > 0) {
+        var coverage = (row.getAttribute('data-coverage') || '').toLowerCase();
+        if (selectedCoverage.indexOf(coverage) === -1) show = false;
+      }
+      row.style.display = show ? '' : 'none';
+    });
+
+    // Hide group headers when all item rows in that group are filtered out.
+    tbody.querySelectorAll('tr.aging-group-row').forEach(function (groupRow) {
+      var showGroup = false;
+      var next = groupRow.nextElementSibling;
+      while (next && !next.classList.contains('aging-group-row')) {
+        if (next.classList.contains('aging-item-row') && next.style.display !== 'none') {
+          showGroup = true;
+          break;
+        }
+        next = next.nextElementSibling;
+      }
+      groupRow.style.display = showGroup ? '' : 'none';
+    });
+  }
+
+  filterRow.querySelectorAll('input.filter-input, select.filter-select').forEach(function (el) {
+    el.addEventListener('input', applyAgingFilters);
+    el.addEventListener('change', applyAgingFilters);
+  });
+  document.querySelectorAll('.coverage-filter-checkbox').forEach(function (cb) {
+    cb.addEventListener('change', applyAgingFilters);
+  });
+  document.querySelectorAll('.customer-filter-checkbox').forEach(function (cb) {
+    cb.addEventListener('change', applyAgingFilters);
+  });
+
+  var clearBtn = document.getElementById('clear-aging-filters');
+  if (clearBtn) {
+    clearBtn.addEventListener('click', function () {
+      filterRow.querySelectorAll('input.filter-input').forEach(function (el) { el.value = ''; });
+      filterRow.querySelectorAll('select.filter-select').forEach(function (el) { el.selectedIndex = 0; });
+      document.querySelectorAll('.coverage-filter-checkbox, .customer-filter-checkbox').forEach(function (cb) { cb.checked = false; });
+      applyAgingFilters();
+    });
+  }
+
+  applyAgingFilters();
+})();
 </script>
 {% endblock %}
