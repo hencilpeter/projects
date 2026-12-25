@@ -1,6 +1,8 @@
 """Views for the separate E-Way Bill module (gstinapi.in integration)."""
 import base64
 import json
+import re
+from datetime import datetime
 from decimal import Decimal
 
 from django.contrib import messages
@@ -23,6 +25,43 @@ from .payload import build_eway_payload, default_form_values, clean_gstin, clean
 def _get_config():
     config, _created = EwayBillConfig.objects.get_or_create(id=1)
     return config
+
+
+def _eway_json_download_response(invoice, data, prefix="EWB_Payload"):
+    """Return arbitrary JSON data as a downloadable file named with customer + timestamp."""
+    customer_name = (invoice.customer_name or "").strip()
+    if not customer_name:
+        customer_name = getattr(invoice, "customer_code", "") or "Customer"
+    safe_name = re.sub(r"[^A-Za-z0-9]+", "_", customer_name).strip("_") or "Customer"
+    safe_name = safe_name[:60]
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"{prefix}_{safe_name}_{timestamp}.json"
+    content = json.dumps(data, indent=4, ensure_ascii=False, default=str)
+    response = HttpResponse(content, content_type="application/json; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+def _eway_payload_json_response(invoice, payload):
+    return _eway_json_download_response(invoice, payload, "EWB_Payload")
+
+
+def _eway_post_request_json_response(invoice, config, payload):
+    """Full POST request preview: URL, headers, and body (secrets masked)."""
+    body = client.auth_body(config)
+    body["payload"] = payload
+    header_name = getattr(config, "api_key_header", None) or "x-api-key"
+    preview = {
+        "method": "POST",
+        "url": client.endpoint_url(config, "endpoint_generate", "/v1/ewaybill"),
+        "headers": {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            header_name: "***",
+        },
+        "body": redact(body),
+    }
+    return _eway_json_download_response(invoice, preview, "EWB_PostRequest")
 
 
 def _user_name(request):
@@ -291,7 +330,13 @@ def ewaybill_generate(request, invoice_number):
         except ValueError as exc:
             error_message = str(exc)
 
-        if payload is not None:
+        if action == "download_payload":
+            if payload is not None:
+                return _eway_payload_json_response(invoice, payload)
+        if action == "download_request":
+            if payload is not None:
+                return _eway_post_request_json_response(invoice, config, payload)
+        if payload is not None and action not in ("download_payload", "download_request"):
             # Always validate first (free, catches common errors)
             try:
                 validate_data, v_status = client.validate_payload(config, payload)

@@ -17,6 +17,8 @@
   {% if config.test_mode %}
   <div class="alert alert-info py-2">
     <strong>Test Mode is ON</strong> — validate/generate calls use <code>test_mode: true</code>.
+    The provider returns a dummy sample E-Way Bill/PDF with no real addresses, items, distance or amounts in test mode.
+    Use <strong>Download Payload JSON / Download Full POST JSON</strong> to verify what will be sent, then turn off Test mode in Settings for a live full-detail E-Way Bill.
   </div>
   {% endif %}
 
@@ -246,6 +248,14 @@
           <button type="submit" name="action" value="generate" class="btn btn-success"
                   onclick="return confirm('Generate E-Way Bill with {{ config.provider|default:'API provider' }} now?{% if config.test_mode %} (Test Mode){% endif %}');">
             <i class="bi bi-file-earmark-check"></i> Generate E-Way Bill
+          </button>
+          <button type="submit" name="action" value="download_payload" class="btn btn-outline-secondary"
+                  title="Download the complete payload JSON exactly as it will be sent to the provider">
+            <i class="bi bi-filetype-json"></i> Download Payload JSON
+          </button>
+          <button type="submit" name="action" value="download_request" class="btn btn-outline-dark"
+                  title="Download the full POST request JSON (endpoint, headers, body) with credentials masked">
+            <i class="bi bi-filetype-json"></i> Download Full POST JSON (masked)
           </button>
           <span class="text-muted" style="font-size:0.8rem;">
             Generate costs 3 credits on success. Validation is free. Vehicle (Part-B) can also be added/updated later.

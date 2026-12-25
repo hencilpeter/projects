@@ -71,6 +71,14 @@ def _endpoint(config, attr, default):
     return str(value).strip()
 
 
+def endpoint_url(config, attr, default):
+    base = (getattr(config, "api_base_url", "") or os.environ.get("EWAYBILL_BASE_URL") or os.environ.get("GSTINAPI_BASE_URL") or BASE_URL).rstrip("/")
+    path = _endpoint(config, attr, default)
+    if path.startswith("http://") or path.startswith("https://"):
+        return path
+    return base + "/" + path.lstrip("/")
+
+
 def _parse_json(raw):
     if not raw:
         return {}
