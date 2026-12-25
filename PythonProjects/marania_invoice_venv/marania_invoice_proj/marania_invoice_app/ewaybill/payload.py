@@ -101,6 +101,8 @@ def build_eway_payload(invoice, items, company, party, data, config=None):
     transporter_name = (data.get("transporter_name") or "").strip()
     qty_unit = (data.get("qty_unit") or getattr(config, "default_qty_unit", None) or "KGS").strip().upper() or "KGS"
     include_items = str(data.get("include_item_list") or "").strip().lower() in ("1", "true", "on", "yes")
+    include_qty = str(data.get("include_total_qty") or "").strip().lower() in ("1", "true", "on", "yes")
+    include_transporter_name = str(data.get("include_transporter_name") or "").strip().lower() in ("1", "true", "on", "yes")
 
     intra_state = (from_state == to_state) or (_dec(invoice.igst_amount) <= 0 and (_dec(invoice.cgst_amount) > 0 or _dec(invoice.sgst_amount) > 0))
 
@@ -118,19 +120,21 @@ def build_eway_payload(invoice, items, company, party, data, config=None):
             hsn_value = int(hsn_raw) if hsn_raw else ""
             description = item.item_description or item.item_spec or getattr(config, "default_item_name", None) or "Goods"
             detail = " ".join(x for x in [item.item_spec, item.item_colour, item.item_mesh_size, item.item_mesh_depth] if x)
-            item_list.append({
+            _row = {
                 "itemNo": item_no,
                 "productName": str(description)[:100],
                 "productDesc": str(detail)[:300] if detail else str(description)[:300],
                 "hsnCode": hsn_value,
-                "quantity": qty,
-                "qtyUnit": qty_unit,
                 "taxableAmount": taxable,
                 "cgstRate": round(rate / 2, 2) if intra_state else 0,
                 "sgstRate": round(rate / 2, 2) if intra_state else 0,
                 "igstRate": 0 if intra_state else rate,
                 "cessRate": 0,
-            })
+            }
+            if include_qty:
+                _row["quantity"] = qty
+                _row["qtyUnit"] = qty_unit
+            item_list.append(_row)
             item_no += 1
     else:
         # Consolidated view (default): keep item descriptions out; group by HSN code.
@@ -154,19 +158,21 @@ def build_eway_payload(invoice, items, company, party, data, config=None):
             gst_total = round(g["gst"], 2)
             rate = round((gst_total / taxable) * 100, 2) if taxable > 0 else 0.0
             hsn_value = int(key) if key else ""
-            item_list.append({
+            _row = {
                 "itemNo": item_no,
                 "productName": (getattr(config, "default_item_name", None) or "Goods"),
                 "productDesc": "",
                 "hsnCode": hsn_value,
-                "quantity": round(g["qty"], 2),
-                "qtyUnit": qty_unit,
                 "taxableAmount": taxable,
                 "cgstRate": round(rate / 2, 2) if intra_state else 0,
                 "sgstRate": round(rate / 2, 2) if intra_state else 0,
                 "igstRate": 0 if intra_state else rate,
                 "cessRate": 0,
-            })
+            }
+            if include_qty:
+                _row["quantity"] = round(g["qty"], 2)
+                _row["qtyUnit"] = qty_unit
+            item_list.append(_row)
             item_no += 1
 
     from_addr = _flatten_addr(getattr(company, "company_address", ""))
@@ -234,6 +240,8 @@ def build_eway_payload(invoice, items, company, party, data, config=None):
         "totInvValue": gross,
         "itemList": item_list,
     }
+    if not include_transporter_name:
+        payload.pop("transporterName", None)
     # NIC expects vehicleNo/transporter fields only when relevant; blank strings are acceptable for validate
     return payload
 
@@ -281,4 +289,10 @@ def default_form_values(invoice, company, party, config):
         "transporter_name": getattr(invoice, "dispatched_through", "") or getattr(config, "default_transporter_name", "") or "",
         "qty_unit": getattr(config, "default_qty_unit", "KGS") or "KGS",
         "include_item_list": bool(getattr(config, "default_include_item_list", False)),
+        "include_total_qty": False,
+        "include_transporter_name": not (
+            bool(getattr(invoice, "company_transportation_id", None))
+            and not getattr(invoice, "main_transportation_id", None)
+            and not getattr(invoice, "local_transportation_id", None)
+        ),
     }

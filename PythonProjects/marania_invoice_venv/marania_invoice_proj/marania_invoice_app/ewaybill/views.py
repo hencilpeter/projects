@@ -322,6 +322,9 @@ def ewaybill_generate(request, invoice_number):
         for key in defaults.keys():
             if key in request.POST:
                 values[key] = request.POST.get(key, "")
+        values["include_item_list"] = request.POST.get("include_item_list") == "1"
+        values["include_total_qty"] = request.POST.get("include_total_qty") == "1"
+        values["include_transporter_name"] = request.POST.get("include_transporter_name") == "1"
         action = request.POST.get("action") or "generate"
 
         payload = None
@@ -482,6 +485,11 @@ def ewaybill_generate(request, invoice_number):
         "validation_result": validation_result,
         "error_message": error_message,
         "posted": posted,
+        "company_only_transport": bool(
+            getattr(invoice, "company_transportation_id", None)
+            and not getattr(invoice, "main_transportation_id", None)
+            and not getattr(invoice, "local_transportation_id", None)
+        ),
     }
     return render(request, "marania_invoice_app/ewaybill_generate.html", context)
 

@@ -92,7 +92,7 @@
             <tr>
               <th>#</th>
               <th>HSN Code</th>
-              <th class="text-end">Total Qty</th>
+              <th class="text-end qty-col {% if not values.include_total_qty %}d-none{% endif %}">Total Qty</th>
               <th class="text-end">Taxable Subtotal</th>
               <th class="text-end">GST</th>
               <th class="text-end">Total (incl. GST)</th>
@@ -103,7 +103,7 @@
             <tr>
               <td>{{ forloop.counter }}</td>
               <td>{{ c.hsn }}</td>
-              <td class="text-end">{{ c.quantity|floatformat:2 }}</td>
+              <td class="text-end qty-col {% if not values.include_total_qty %}d-none{% endif %}">{{ c.quantity|floatformat:2 }}</td>
               <td class="text-end">{{ c.taxable|floatformat:2 }}</td>
               <td class="text-end">{{ c.gst|floatformat:2 }}</td>
               <td class="text-end">{{ c.total|floatformat:2 }}</td>
@@ -124,7 +124,7 @@
               <th>#</th>
               <th>Description</th>
               <th>HSN</th>
-              <th class="text-end">Qty</th>
+              <th class="text-end qty-col {% if not values.include_total_qty %}d-none{% endif %}">Qty</th>
               <th class="text-end">Taxable Subtotal</th>
               <th class="text-end">GST</th>
               <th class="text-end">Total (incl. GST)</th>
@@ -136,7 +136,7 @@
               <td>{{ forloop.counter }}</td>
               <td>{{ item.item_description }}</td>
               <td>{{ item.item_hsn_code|default:"—" }}</td>
-              <td class="text-end">{{ item.item_quantity }}</td>
+              <td class="text-end qty-col {% if not values.include_total_qty %}d-none{% endif %}">{{ item.item_quantity }}</td>
               <td class="text-end">{{ item.taxable_amount }}</td>
               <td class="text-end">{{ item.item_gst_amount }}</td>
               <td class="text-end">{{ item.item_total_with_gst }}</td>
@@ -165,8 +165,20 @@
           </div>
           <div class="form-text mb-0">
             Unchecked (default): individual items are skipped — the E-Way Bill is sent with a consolidated
-            HSN-code summary (HSN code, total quantity, consolidated taxable subtotal, GST and total; item name sent as "{{ config.default_item_name|default:'Goods' }}").
+            HSN-code summary (HSN code, consolidated taxable subtotal, GST and total; item name sent as "{{ config.default_item_name|default:'Goods' }}").
             Check this to include every invoice line item with its full description and specification details.
+          </div>
+          <hr class="my-2">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="include_total_qty" value="1"
+                   id="include_total_qty" {% if values.include_total_qty %}checked{% endif %}
+                   onchange="toggleTotalQtyCols(this)">
+            <label class="form-check-label fw-semibold" for="include_total_qty">
+              Include Total Qty
+            </label>
+            <div class="form-text mb-0">
+              Unchecked (default): quantity / qty unit is excluded from the payload and hidden in the item summary.
+            </div>
           </div>
         </div>
 
@@ -236,8 +248,22 @@
             <input type="text" name="transporter_id" class="form-control form-control-sm" value="{{ values.transporter_id }}" maxlength="15">
           </div>
           <div class="col-md-5">
-            <label class="form-label">Transporter Name</label>
-            <input type="text" name="transporter_name" class="form-control form-control-sm" value="{{ values.transporter_name }}">
+            <label class="form-label">Transporter Name <span class="text-muted">(optional)</span></label>
+            <input type="text" name="transporter_name" id="transporter_name_input" class="form-control form-control-sm"
+                   value="{{ values.transporter_name }}" {% if not values.include_transporter_name %}disabled{% endif %}>
+            <div class="form-check mt-1">
+              <input class="form-check-input" type="checkbox" name="include_transporter_name" value="1"
+                     id="include_transporter_name" {% if values.include_transporter_name %}checked{% endif %}
+                     onchange="toggleTransporterName(this)">
+              <label class="form-check-label" for="include_transporter_name">Include Transporter Name in E-Way Bill</label>
+              <div class="form-text mb-0">
+                {% if company_only_transport %}
+                  This invoice has only Company transportation configured, so Transporter Name is optional and excluded by default.
+                {% else %}
+                  Unchecked excludes Transporter Name from the payload.
+                {% endif %}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -267,6 +293,18 @@
 </main>
 
 <script>
+function toggleTotalQtyCols(checkbox) {
+  document.querySelectorAll('.qty-col').forEach(function (el) {
+    if (checkbox.checked) el.classList.remove('d-none');
+    else el.classList.add('d-none');
+  });
+}
+
+function toggleTransporterName(checkbox) {
+  var input = document.getElementById('transporter_name_input');
+  if (input) input.disabled = !checkbox.checked;
+}
+
 function toggleItemListTables(checkbox) {
   var consolidated = document.getElementById('consolidatedItemsTable');
   var individual = document.getElementById('individualItemsTable');
