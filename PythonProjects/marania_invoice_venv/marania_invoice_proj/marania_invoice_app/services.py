@@ -7,56 +7,58 @@ from .config import REPORT_CONFIG
 
 @transaction.atomic
 def export_data(model_name, file_type):
+    from .serializers import fk_lookup_field, m2m_export_values
     model = MODEL_REGISTRY[model_name]
-    queryset = model.objects.all()
+
+    fk_fields = {}
+    for field in model._meta.fields:
+        if field.is_relation and field.many_to_one and field.remote_field:
+            fk_fields[field.name] = (field.remote_field.model, fk_lookup_field(field))
+    m2m_fields = list(model._meta.many_to_many)
     fields = [f.name for f in model._meta.fields]
 
-    # For ForeignKey fields, determine what value to export
-    # For OrderSpecification.order, export order_key (PK) instead of order_number
-    fk_export_map = {
-        'OrderSpecification': {'order': 'order_key'},
-        # Add other FK mappings here if needed
-    }
+    rows = []
+    for obj in model.objects.all():
+        record = {}
+        for f_name in fields:
+            if f_name in fk_fields:
+                raw_value = getattr(obj, f_name + '_id', None)
+                if raw_value is None:
+                    record[f_name] = None
+                    continue
+                rel_model, rel_field = fk_fields[f_name]
+                try:
+                    if rel_field == rel_model._meta.pk.name:
+                        record[f_name] = raw_value
+                    else:
+                        related_obj = rel_model.objects.get(pk=raw_value)
+                        record[f_name] = getattr(related_obj, rel_field, raw_value)
+                except Exception:
+                    record[f_name] = raw_value
+            else:
+                value = getattr(obj, f_name)
+                record[f_name] = value
+        for m2m in m2m_fields:
+            record[m2m.name] = m2m_export_values(obj, m2m)
+        rows.append(record)
 
     if file_type == "csv":
         response = HttpResponse(content_type="text/csv")
         response["Content-Disposition"] = f'attachment; filename="{model_name}.csv"'
-
         writer = csv.writer(response)
-        writer.writerow(fields)
-
-        fk_export_fields = fk_export_map.get(model_name, {})
-
-        for obj in queryset:
-            row = []
-            for f in fields:
-                value = getattr(obj, f)
-                # For ForeignKey fields with export mapping, get the related field value
-                if f in fk_export_fields and value is not None:
-                    related_field = fk_export_fields[f]
-                    value = getattr(value, related_field, '')
-                row.append(value if value is not None else '')
-            writer.writerow(row)
-
+        headers = rows[0].keys() if rows else (fields + [m.name for m in m2m_fields])
+        writer.writerow(headers)
+        for row in rows:
+            if isinstance(row, dict):
+                writer.writerow([
+                    json.dumps(row[h]) if isinstance(row[h], (list, dict)) else row[h]
+                    for h in headers
+                ])
         return response
 
     if file_type == "json":
-        data = []
-        fk_export_fields = fk_export_map.get(model_name, {})
-
-        for obj in queryset:
-            record = {}
-            for f in fields:
-                value = getattr(obj, f)
-                # For ForeignKey fields with export mapping, get the related field value
-                if f in fk_export_fields and value is not None:
-                    related_field = fk_export_fields[f]
-                    value = getattr(value, related_field, '')
-                record[f] = value if value is not None else ''
-            data.append(record)
-
         response = HttpResponse(
-            json.dumps(data, indent=2, default=str),
+            json.dumps(rows, indent=2, default=str),
             content_type="application/json"
         )
         response["Content-Disposition"] = f'attachment; filename="{model_name}.json"'

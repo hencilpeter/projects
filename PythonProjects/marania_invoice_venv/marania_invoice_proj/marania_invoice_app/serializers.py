@@ -41,6 +41,11 @@ MODEL_REGISTRY = {
     "UserCategory": UserCategory,
     "UserProfile": UserProfile,
     "AuditLog": AuditLog,
+    "TransportationDetails": TransportationDetails,
+    "PartyTransportationDetail": PartyTransportationDetail,
+    "EwayBillConfig": EwayBillConfig,
+    "EwayBill": EwayBill,
+    "EwayBillLog": EwayBillLog,
 }
 
 UNIQUE_KEY_MODEL = {
@@ -83,6 +88,12 @@ UNIQUE_KEY_MODEL = {
     "UserCategory": "name",
     "UserProfile": "",
     "AuditLog": "",
+    "AdHocColourConfiguration": "",
+    "TransportationDetails": "",
+    "PartyTransportationDetail": "",
+    "EwayBillConfig": "",
+    "EwayBill": "",
+    "EwayBillLog": "",
 }
 
 # Import order for Backup Import All - respects FK dependencies
@@ -99,8 +110,11 @@ IMPORT_ORDER = [
     "MachineOperationalCost",
     "ExcelSheet",
     "ApplicationModule",
+    "EwayBillConfig",
     # Level 1: Depends on PartyRole
     "Parties",    # Level 2: Depends on Parties
+    "TransportationDetails",
+    "PartyTransportationDetail",
     "Materials",
     "UserCategory",
 
@@ -136,6 +150,8 @@ IMPORT_ORDER = [
 
     # Level 10: Depends on Invoice
     "InvoiceItem",
+    "EwayBill",
+    "EwayBillLog",
 
     # Level 11: Depends on Parties, Order, Invoice (string references)
     "Sales",
@@ -161,3 +177,25 @@ IMPORT_ORDER = [
     # Level 16: Audit log (depends on auth.User - imported last)
     "AuditLog",
 ]
+
+def fk_lookup_field(fk):
+    """Field on the related model used to represent/resolve a ForeignKey in backups.
+
+    If the FK targets the related model's ``id`` and that model has a natural
+    unique field (e.g. auth.User.username, UserCategory.name), use that field;
+    otherwise use the FK target field (primary key id or explicit to_field).
+    Both export and import must use this same rule.
+    """
+    rel_model = fk.remote_field.model
+    rel_field = fk.target_field.name
+    if rel_field == "id":
+        for rel_f in rel_model._meta.fields:
+            if getattr(rel_f, "unique", False) and rel_f.name != "id":
+                return rel_f.name
+    return rel_field
+
+
+def m2m_export_values(obj, m2m_field):
+    """Return list of related primary-key values for a ManyToMany field."""
+    rel_pk_attname = m2m_field.remote_field.model._meta.pk.attname
+    return [getattr(rel_obj, rel_pk_attname) for rel_obj in getattr(obj, m2m_field.name).all()]

@@ -94,7 +94,7 @@ from .models import (
 # =======================
 # Serializers
 # =======================
-from .serializers import MODEL_REGISTRY, UNIQUE_KEY_MODEL
+from .serializers import MODEL_REGISTRY, UNIQUE_KEY_MODEL, fk_lookup_field, m2m_export_values
 
 # =======================
 # Utilities
@@ -1782,291 +1782,244 @@ def load_material(request, pk):
 
 
 
-@transaction.atomic
-def import_data_no_unique_key(model_name, file_type, file):
-    model = MODEL_REGISTRY[model_name]
+def _import_rows_into_model(model, rows):
+    """Import parsed rows (list of dicts) into model preserving IDs, FKs and M2M."""
+    from django.utils.dateparse import parse_date, parse_datetime
+    fk_fields = {}
+    date_fields = set()
+    datetime_fields = set()
+    decimal_fields = set()
+    boolean_fields = set()
+    integer_fields = set()
+    timestamp_fields = {"created_at", "updated_at"}
+    field_by_name = {f.name: f for f in model._meta.fields}
+    m2m_fields = {mf.name: mf for mf in model._meta.many_to_many}
 
-    AUTO_FIELDS = {"id", "created_at", "updated_at", "sales_key", "purchase_key"}
-    # Allow order_key to be imported for Order model
-    if model_name != 'Order':
-        AUTO_FIELDS.add("order_key")
+    for field in model._meta.fields:
+        if isinstance(field, ForeignKey):
+            fk_fields[field.name] = field
+        elif isinstance(field, models.DateTimeField):
+            datetime_fields.add(field.name)
+        elif isinstance(field, models.DateField):
+            date_fields.add(field.name)
+        elif isinstance(field, models.DecimalField):
+            decimal_fields.add(field.name)
+        elif isinstance(field, models.BooleanField):
+            boolean_fields.add(field.name)
+        elif isinstance(field, (models.IntegerField, models.AutoField)):
+            integer_fields.add(field.name)
 
-    model_fields = {
-        f.name: f
-        for f in model._meta.fields
-        if f.name not in AUTO_FIELDS
-    }
+    model.objects.all().delete()
 
-    fk_fields = {
-        f.name: f
-        for f in model._meta.fields
-        if isinstance(f, ForeignKey)
-    }
-
-    def normalize(record):
+    for raw_row in rows:
+        row = dict(raw_row)
+        m2m_payloads = {}
+        for mf_name in list(row.keys()):
+            k = mf_name.strip() if isinstance(mf_name, str) else mf_name
+            if k in m2m_fields:
+                m2m_payloads[k] = row.pop(mf_name)
         clean = {}
+        timestamp_values = {}
+        skip_record = False
 
-        for key, value in record.items():
-            key = key.strip()
-            value = value.strip() if isinstance(value, str) else value
+        for raw_key, value in row.items():
+            key = raw_key.strip() if isinstance(raw_key, str) else raw_key
+            if key not in field_by_name:
+                continue
+            field_obj = field_by_name[key]
 
-            if value in ("", None):
+            if field_obj.primary_key and value in ("", None):
                 continue
 
-            # ---------- ForeignKey via *_id ----------
-            if key.endswith("_id") and key[:-3] in fk_fields:
-                clean[key] = value
+            # Timestamp fields (auto_now/auto_now_add) restored after create
+            if key in timestamp_fields:
+                if value not in ("", None):
+                    try:
+                        _ts_val = value.strip() if isinstance(value, str) else value
+                        val = _ts_val if not isinstance(_ts_val, str) else (parse_datetime(_ts_val) or parse_datetime(_ts_val.replace(" ", "T")))
+                    except Exception:
+                        val = None
+                    if val is not None:
+                        timestamp_values[key] = val
                 continue
 
-            # ---------- ForeignKey via field name ----------
+            if value is None:
+                if field_obj.null:
+                    clean[key] = None
+                elif isinstance(field_obj, (models.CharField, models.TextField)):
+                    clean[key] = ''
+                elif field_obj.has_default():
+                    continue
+                else:
+                    clean[key] = None
+                continue
+
+            if isinstance(value, str) and value == "":
+                if isinstance(field_obj, (models.CharField, models.TextField)):
+                    clean[key] = ''
+                    continue
+                if field_obj.null:
+                    clean[key] = None
+                    continue
+                if field_obj.has_default():
+                    continue
+
             if key in fk_fields:
                 fk = fk_fields[key]
                 rel_model = fk.remote_field.model
-                rel_field = fk.target_field.name  # e.g. "code"
-                
-                # Special handling for Order foreign key in OrderSpecification
-                if model_name == 'OrderSpecification' and key == 'order':
-                    # Order ForeignKey targets order_key (primary key), but we have order_number
-                    # Need to look up Order by order_number first
-                    lookup_value = str(value).strip()
-                    try:
-                        if lookup_value == "":
-                            clean[key] = ""
-                        else:
-                            # Look up Order by order_number, then assign the Order object
-                            order_obj = rel_model.objects.get(order_key=lookup_value)
-                            clean[key] = order_obj
-                    except rel_model.DoesNotExist:
-                        raise ValueError(f"Invalid FK value '{value}' for {key}. Order with order_key '{lookup_value}' not found.")
-                    continue
-                elif rel_field =="id": # TODO- fix the issue later
-                    rel_field = "code"
-                    value = value.split("-", 1)[0]
-
+                rel_field = fk_lookup_field(fk)
+                lookup_value = value.strip() if isinstance(value, str) else value
+                rel_obj = None
                 try:
-                    #clean[key] = rel_model.objects.get( **{rel_field: value}).first()
-                    related_obj = rel_model.objects.filter(**{rel_field: value}).first()
-                    clean[key] = related_obj
-                except rel_model.DoesNotExist:
-                    raise ValueError(
-                        f"Invalid FK value '{value}' for {key}.{rel_field}"
-                    )
+                    rel_obj = rel_model.objects.filter(**{rel_field: lookup_value}).first()
+                except (ValueError, TypeError):
+                    rel_obj = None
+                if rel_obj is None and isinstance(lookup_value, str) and lookup_value:
+                    # Legacy exports may contain "CODE - NAME" for party FKs
+                    if "-" in lookup_value:
+                        try:
+                            rel_obj = rel_model.objects.filter(**{rel_field: lookup_value.split("-", 1)[0].strip()}).first()
+                        except (ValueError, TypeError):
+                            rel_obj = None
+                    # OrderSpecification legacy CSV may contain order_number
+                    if rel_obj is None and model.__name__ == "OrderSpecification" and key == "order":
+                        try:
+                            rel_obj = rel_model.objects.filter(order_number=lookup_value).first()
+                        except Exception:
+                            rel_obj = None
+                if rel_obj is not None:
+                    clean[key] = rel_obj
+                elif fk.null:
+                    clean[key] = None
+                else:
+                    skip_record = True
+                    break
                 continue
 
-            # ---------- Normal fields ----------
-            if key not in model_fields:
+            if key in boolean_fields:
+                if isinstance(value, bool):
+                    clean[key] = value
+                else:
+                    clean[key] = str(value).strip().upper() in ("TRUE", "1", "YES")
                 continue
 
-            field = model_fields[key]
+            if key in date_fields:
+                if isinstance(value, str):
+                    _dv = value.strip()
+                    parsed = parse_date(_dv[:10]) if "-" in _dv else None
+                    if not parsed and "/" in _dv:
+                        try:
+                            parsed = datetime.strptime(_dv, "%m/%d/%Y").date()
+                        except ValueError:
+                            parsed = None
+                    clean[key] = parsed
+                else:
+                    clean[key] = value
+                continue
 
-            if isinstance(field, BooleanField):
-                clean[key] = str(value).upper() in ("TRUE", "1", "YES")
-            else:
-                clean[key] = value
+            if key in datetime_fields:
+                if isinstance(value, str):
+                    _dtv = value.strip()
+                    parsed = parse_datetime(_dtv) or parse_datetime(_dtv.replace(" ", "T"))
+                    if parsed is None:
+                        d = parse_date(_dtv[:10]) if "-" in _dtv else None
+                        if d:
+                            parsed = datetime.combine(d, datetime.min.time())
+                    clean[key] = parsed
+                else:
+                    clean[key] = value
+                continue
 
-        return clean
+            if key in decimal_fields:
+                try:
+                    clean[key] = Decimal(str(value))
+                except (ValueError, TypeError, decimal.InvalidOperation):
+                    clean[key] = Decimal('0')
+                continue
 
-    def save(record):
-        clean = normalize(record)
-        model.objects.create(**clean)
+            if key in integer_fields:
+                try:
+                    clean[key] = int(value)
+                except (ValueError, TypeError):
+                    clean[key] = 0
+                continue
 
-    # ---------- CSV ----------
+            clean[key] = value
+
+        if skip_record:
+            continue
+
+        created_obj = model.objects.create(**clean)
+        if timestamp_values:
+            model.objects.filter(pk=created_obj.pk).update(**timestamp_values)
+
+        for mf_name, raw_vals in m2m_payloads.items():
+            if raw_vals in (None, "", []):
+                continue
+            vals = raw_vals
+            if isinstance(vals, str):
+                try:
+                    vals = json.loads(vals)
+                except Exception:
+                    vals = [v.strip() for v in vals.split(",") if v.strip()]
+            if not isinstance(vals, (list, tuple)):
+                vals = [vals]
+            if not vals:
+                continue
+            mf = m2m_fields[mf_name]
+            rel_model = mf.remote_field.model
+            rel_pk = rel_model._meta.pk.name
+            rel_objs = list(rel_model.objects.filter(**{rel_pk + "__in": vals}))
+            if rel_objs:
+                getattr(created_obj, mf_name).set(rel_objs)
+
+    # Reset DB sequences after restored explicit PKs
+    try:
+        from django.core.management.color import no_style
+        from django.db import connection as _conn
+        _sql = _conn.ops.sequence_reset_sql(no_style(), [model])
+        if _sql:
+            with _conn.cursor() as _cur:
+                for _stmt in _sql:
+                    _cur.execute(_stmt)
+    except Exception:
+        pass
+
+
+def _decode_upload(file):
+    raw = file.read()
+    for enc in ("utf-8-sig", "utf-16", "cp1252", "latin1"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    raise ValueError("Unable to decode CSV file")
+
+
+@transaction.atomic
+def import_data_no_unique_key(model_name, file_type, file):
+    model = MODEL_REGISTRY[model_name]
     if file_type == "csv":
-        raw = file.read()
-        decoded = None
-        for enc in ("utf-8-sig", "utf-16", "cp1252", "latin1"):
-            try:
-                decoded = raw.decode(enc)
-                break
-            except UnicodeDecodeError:
-                continue
-        if decoded is None:
-            raise ValueError("Unable to decode CSV file")
-
-        reader = csv.DictReader(io.StringIO(decoded))
-        model.objects.all().delete()
-        
-        # Check if file has data rows (beyond headers)
+        reader = csv.DictReader(io.StringIO(_decode_upload(file)))
         rows = list(reader)
-        if not rows:
-            return  # Empty file - table already cleared
-        
-        for row in rows:
-            save(row)
-
-    # ---------- JSON ----------
     elif file_type == "json":
-        records = json.load(file)
-        model.objects.all().delete()
-        
-        if not records:
-            return  # Empty file - table already cleared
-        
-        for record in records:
-            save(record)
-
+        rows = json.load(file)
     else:
         raise ValueError("Unsupported file type")
-    
+    _import_rows_into_model(model, rows)
 
 
 @transaction.atomic
 def import_data(model_name, file_type, file):
     model = MODEL_REGISTRY[model_name]
-
-    AUTO_FIELDS = {"id", "created_at", "updated_at", "sales_key", "purchase_key"}
-    UNIQUE_KEY = "code"  # explicitly use 'code' as lookup
-    if model_name == 'Invoice':
-        UNIQUE_KEY = "invoice_number"
-    elif model_name == 'Order':
-        UNIQUE_KEY = "order_key"  # Use order_key as unique key since order_number is not unique
-
-
-    IMPORT_STRATEGY = getattr(model, "IMPORT_STRATEGY", "update_or_create")
-    UNIQUE_KEYS = getattr(model, "IMPORT_UNIQUE_KEYS", None)
-
-    model_fields = {
-        f.name: f
-        for f in model._meta.fields
-        if f.name not in AUTO_FIELDS
-    }
-
-
-    def normalize(record):
-        clean = {}
-        fk_fields = {
-            f.name: f
-            for f in model._meta.fields
-            if isinstance(f, ForeignKey)
-            }
-        
-        for key, value in record.items():
-            key = key.strip()
-            if value in ("", None):
-                continue
-            # ---------- ForeignKey handling first ----------
-            if key in fk_fields:
-                fk = fk_fields[key]
-                rel_model = fk.remote_field.model
-                rel_field = fk.target_field.name  # e.g. "code"
-                
-                # Special handling for Order foreign key in OrderSpecification
-                if model_name == 'OrderSpecification' and key == 'order':
-                    # Order ForeignKey targets order_key (primary key)
-                    # CSV now contains order_key (PK) values directly
-                    lookup_value = str(value).strip()
-                    try:
-                        if lookup_value == "":
-                            clean[key] = ""
-                        else:
-                            # Look up Order by order_key (PK)
-                            order_obj = rel_model.objects.get(order_key=lookup_value)
-                            clean[key] = order_obj
-                    except rel_model.DoesNotExist:
-                        raise ValueError(f"Invalid FK value '{value}' for {key}. Order with order_key '{lookup_value}' not found.")
-                    continue
-                    continue
-                elif rel_field == "id": #TODO - temp fix 
-                    rel_field = 'code'
-                    # Extract code from CSV like "LINGF-LINGESWARI FILAMENTS"
-                    if  str(value) != "":
-                        lookup_value = str(value).split("-", 1)[0].strip()
-                    else:
-                        lookup_value =""
-                else:
-                    # Extract code from CSV like "LINGF-LINGESWARI FILAMENTS"
-                    if  str(value) != "":
-                        lookup_value = str(value).split("-", 1)[0].strip()
-                    else:
-                        lookup_value =""
-
-                try:
-                    if lookup_value == "":
-                        clean[key] = ""    
-                    else:
-                        clean[key] = rel_model.objects.get(**{rel_field: lookup_value})
-                except rel_model.DoesNotExist:
-                    raise ValueError(f"Invalid FK value '{value}' for {key}.{rel_field}")
-                continue
-
-            # ---------- Skip non-model fields ----------
-            if key not in model_fields:
-                continue
-
-            field = model_fields[key]
-
-            if isinstance(field, BooleanField):
-                clean[key] = str(value).strip().upper() in ("TRUE", "1", "YES")
-              # ---------- Handle DateField ----------
-            elif isinstance(field, models.DateField):
-                if isinstance(value, str):
-                    # Convert MM/DD/YYYY or YYYY-MM-DD to date object
-                    try:
-                        if "/" in value:  # MM/DD/YYYY
-                            value = datetime.strptime(value, "%m/%d/%Y").date()
-                        else:  # assume ISO YYYY-MM-DD
-                            value = datetime.strptime(value, "%Y-%m-%d").date()
-                    except Exception as e:
-                        raise ValueError(f"Invalid date format for {key}: {value}") from e
-
-                    clean[key] = value
-
-            else:
-                clean[key] = str(value).strip()
-
-        return clean
-
-    def save(record):
-        #print(f'save called witih record {record}')
-
-        clean = normalize(record)
-        if UNIQUE_KEY not in clean:
-            raise ValueError(f"Missing unique key '{UNIQUE_KEY}' in row: {record}")
-
-        lookup = {UNIQUE_KEY: clean.pop(UNIQUE_KEY)}
-        obj, created = model.objects.update_or_create(
-            **lookup,
-            defaults=clean
-        )
-        #print(f"{'Created' if created else 'Updated'}: {lookup[UNIQUE_KEY]}")  # debug log
-
-    # ---------- CSV ----------
     if file_type == "csv":
-        raw = file.read()
-        decoded = None
-        for enc in ("utf-8-sig", "utf-16", "cp1252", "latin1"):
-            try:
-                decoded = raw.decode(enc)
-                break
-            except UnicodeDecodeError:
-                continue
-        if decoded is None:
-            raise ValueError("Unable to decode CSV file")
-
-        reader = csv.DictReader(io.StringIO(decoded))
-        records = list(reader)
-        
-        # Clear table first (even for empty file - user requirement)
-        model.objects.all().delete()
-        
-        if not records:
-            return  # Empty file - table already cleared
-        
-        for row in records:
-            save(row)
-
-    # ---------- JSON ----------
+        reader = csv.DictReader(io.StringIO(_decode_upload(file)))
+        rows = list(reader)
     elif file_type == "json":
-        records = json.load(file)
-        model.objects.all().delete()
-        if not records:
-            return  # Empty file - table already cleared
-        for record in records:
-            save(record)
-
+        rows = json.load(file)
     else:
         raise ValueError("Unsupported file type")
-
+    _import_rows_into_model(model, rows)
 
 
 def export_view(request):
@@ -2175,17 +2128,23 @@ def backup_import_all(request):
                         continue
 
                     # Get model field info for FK resolution and type conversion
+                    from django.utils.dateparse import parse_date, parse_datetime
                     fk_fields = {}
                     date_fields = set()
+                    datetime_fields = set()
                     decimal_fields = set()
                     boolean_fields = set()
                     integer_fields = set()
-                    auto_fields = {"id", "created_at", "updated_at", "pk"}
+                    timestamp_fields = {"created_at", "updated_at"}
+                    field_by_name = {f.name: f for f in model._meta.fields}
+                    m2m_fields = {mf.name: mf for mf in model._meta.many_to_many}
 
                     for field in model._meta.fields:
                         if isinstance(field, ForeignKey):
                             fk_fields[field.name] = field
-                        elif isinstance(field, models.DateField) and not isinstance(field, models.DateTimeField):
+                        elif isinstance(field, models.DateTimeField):
+                            datetime_fields.add(field.name)
+                        elif isinstance(field, models.DateField):
                             date_fields.add(field.name)
                         elif isinstance(field, models.DecimalField):
                             decimal_fields.add(field.name)
@@ -2197,26 +2156,63 @@ def backup_import_all(request):
                     # Clear existing data
                     model.objects.all().delete()
 
-                    for row in rows:
+                    for raw_row in rows:
+                        row = dict(raw_row)
+                        m2m_payloads = {}
+                        for mf_name in list(row.keys()):
+                            k = mf_name.strip() if isinstance(mf_name, str) else mf_name
+                            if k in m2m_fields:
+                                m2m_payloads[k] = row.pop(mf_name)
                         clean = {}
+                        timestamp_values = {}
                         skip_record = False
                         for key, value in row.items():
                             key = key.strip() if isinstance(key, str) else key
-
-                            # Skip auto-generated fields
-                            if key in auto_fields:
+                            if key not in field_by_name:
                                 continue
 
-                            # Handle empty values
-                            if value in ("", None, "None", "null"):
-                                clean[key] = None
+                            field_obj = field_by_name[key]
+
+                            # Auto PK omitted/blank -> let DB generate it
+                            if field_obj.primary_key and value in ("", None):
+                                continue
+
+                            # Preserve empty strings for text fields; use None only for nullable fields
+                            if value is None:
+                                if field_obj.null:
+                                    clean[key] = None
+                                elif isinstance(field_obj, (models.CharField, models.TextField)):
+                                    clean[key] = ''
+                                elif field_obj.has_default():
+                                    continue
+                                else:
+                                    clean[key] = None
+                                continue
+                            if isinstance(value, str) and value == "":
+                                if isinstance(field_obj, (models.CharField, models.TextField)):
+                                    clean[key] = ''
+                                    continue
+                                if field_obj.null:
+                                    clean[key] = None
+                                    continue
+                                if field_obj.has_default():
+                                    continue
+
+                            # Timestamp fields (auto_now/auto_now_add) -> restore via update after create
+                            if key in timestamp_fields:
+                                try:
+                                    val = value if not isinstance(value, str) else (parse_datetime(value) or parse_datetime(value.replace(" ", "T")))
+                                except Exception:
+                                    val = None
+                                if val is not None:
+                                    timestamp_values[key] = val
                                 continue
 
                             # FK resolution
                             if key in fk_fields:
                                 fk = fk_fields[key]
                                 rel_model = fk.remote_field.model
-                                rel_field = fk.target_field.name
+                                rel_field = fk_lookup_field(fk)
                                 field_nullable = fk.null
 
                                 # Skip FK fields that reference models not in our app (e.g., auth.User)
@@ -2229,44 +2225,42 @@ def backup_import_all(request):
                                         skip_record = True
                                     continue
 
-                                if rel_field == "id":
-                                    # For PK-based FKs, try to lookup by ID
-                                    try:
-                                        clean[key] = rel_model.objects.get(pk=value)
-                                    except (rel_model.DoesNotExist, ValueError, TypeError):
-                                        if field_nullable:
-                                            clean[key] = None
-                                        else:
-                                            skip_record = True
+                                lookup_value = value
+                                if isinstance(lookup_value, str):
+                                    lookup_value = lookup_value.strip()
+                                try:
+                                    rel_obj = rel_model.objects.filter(**{rel_field: lookup_value}).first()
+                                except (ValueError, TypeError):
+                                    rel_obj = None
+                                if rel_obj is not None:
+                                    clean[key] = rel_obj
+                                elif field_nullable:
+                                    clean[key] = None
                                 else:
-                                    # For code-based FKs, lookup by the target field
-                                    lookup_value = str(value).strip()
-                                    if lookup_value:
-                                        try:
-                                            clean[key] = rel_model.objects.get(**{rel_field: lookup_value})
-                                        except rel_model.DoesNotExist:
-                                            if field_nullable:
-                                                clean[key] = None
-                                            else:
-                                                skip_record = True
-                                    else:
-                                        if field_nullable:
-                                            clean[key] = None
-                                        else:
-                                            skip_record = True
+                                    skip_record = True
                                 if skip_record:
                                     break
                                 continue
 
                             # Date conversion
                             if key in date_fields and isinstance(value, str) and value:
-                                try:
-                                    if "/" in value:
-                                        clean[key] = datetime.strptime(value, "%m/%d/%Y").date()
-                                    else:
-                                        clean[key] = datetime.strptime(value, "%Y-%m-%d").date()
-                                except ValueError:
-                                    clean[key] = None
+                                parsed = parse_date(value[:10]) if "-" in value else None
+                                if not parsed and "/" in value:
+                                    try:
+                                        parsed = datetime.strptime(value, "%m/%d/%Y").date()
+                                    except ValueError:
+                                        parsed = None
+                                clean[key] = parsed
+                                continue
+
+                            if key in datetime_fields and isinstance(value, str) and value:
+                                parsed = parse_datetime(value)
+                                if parsed is None:
+                                    try:
+                                        parsed = parse_datetime(value.replace(" ", "T"))
+                                    except Exception:
+                                        parsed = None
+                                clean[key] = parsed
                                 continue
 
                             # Decimal conversion
@@ -2297,7 +2291,42 @@ def backup_import_all(request):
                         if skip_record:
                             continue
 
-                        model.objects.create(**clean)
+                        created_obj = model.objects.create(**clean)
+                        if timestamp_values:
+                            model.objects.filter(pk=created_obj.pk).update(**timestamp_values)
+
+                        # Restore M2M links
+                        for mf_name, raw_vals in m2m_payloads.items():
+                            if raw_vals in (None, "", []):
+                                continue
+                            vals = raw_vals
+                            if isinstance(vals, str):
+                                try:
+                                    vals = json.loads(vals)
+                                except Exception:
+                                    vals = [v.strip() for v in vals.split(",") if v.strip()]
+                            if not isinstance(vals, (list, tuple)):
+                                vals = [vals]
+                            if not vals:
+                                continue
+                            mf = m2m_fields[mf_name]
+                            rel_model = mf.remote_field.model
+                            rel_pk = rel_model._meta.pk.name
+                            related_objs = list(rel_model.objects.filter(**{rel_pk + "__in": vals}))
+                            if related_objs:
+                                getattr(created_obj, mf_name).set(related_objs)
+
+                    # Reset DB sequences so future inserts continue after restored IDs
+                    try:
+                        from django.core.management.color import no_style
+                        from django.db import connection as _conn
+                        _sql = _conn.ops.sequence_reset_sql(no_style(), [model])
+                        if _sql:
+                            with _conn.cursor() as _cur:
+                                for _stmt in _sql:
+                                    _cur.execute(_stmt)
+                    except Exception:
+                        pass
 
                     imported_count += 1
 
@@ -2371,57 +2400,53 @@ def backup_export_all(request):
         filename = f"{model_name}.{export_format}"
         file_path = os.path.join(backup_folder_path, filename)
 
-        # Get FK field mappings for export
+        # Get FK field mappings for export (same lookup rule as importer)
         fk_fields = {}
         for field in model._meta.fields:
             if isinstance(field, ForeignKey) and field.remote_field:
-                rel_model = field.remote_field.model
-                rel_field_name = field.target_field.name
-                # Skip if target is 'id' (not portable) - use the first unique field instead
-                if rel_field_name == 'id':
-                    for rel_f in rel_model._meta.fields:
-                        if hasattr(rel_f, 'unique') and rel_f.unique and rel_f.name != 'id':
-                            rel_field_name = rel_f.name
-                            break
-                fk_fields[field.name] = (rel_model, rel_field_name)
+                fk_fields[field.name] = (field.remote_field.model, fk_lookup_field(field))
 
-        # Get all field names
+        m2m_fields = list(model._meta.many_to_many)
         fields = [f.name for f in model._meta.fields]
 
         rows = []
         for obj in model.objects.all():
             row = {}
             for f_name in fields:
-                # For FK fields, use _id to get raw value without triggering DB lookup
                 if f_name in fk_fields:
                     raw_value = getattr(obj, f_name + '_id', None)
                     if raw_value is None:
                         row[f_name] = None
                         continue
-                    # Try to resolve to target field value for portability
                     rel_model, rel_field_name = fk_fields[f_name]
                     try:
-                        related_obj = rel_model.objects.get(pk=raw_value)
-                        row[f_name] = getattr(related_obj, rel_field_name, raw_value)
-                    except (rel_model.DoesNotExist, Exception):
-                        # If related object doesn't exist, export raw value
+                        if rel_field_name == rel_model._meta.pk.name:
+                            row[f_name] = raw_value
+                        else:
+                            related_obj = rel_model.objects.get(pk=raw_value)
+                            row[f_name] = getattr(related_obj, rel_field_name, raw_value)
+                    except Exception:
                         row[f_name] = raw_value
                 else:
-                    value = getattr(obj, f_name)
-                    row[f_name] = value
+                    row[f_name] = getattr(obj, f_name)
+            # Export ManyToMany values (list of related PK values)
+            for m2m in m2m_fields:
+                row[m2m.name] = m2m_export_values(obj, m2m)
             rows.append(row)
 
         if export_format == "json":
             with open(file_path, "w", encoding="utf-8") as f:
                 json.dump(rows, f, indent=2, default=str)
         elif export_format == "csv":
-            if rows:
-                with open(file_path, "w", newline="", encoding="utf-8") as f:
-                    writer = csv.writer(f)
-                    headers = rows[0].keys()
-                    writer.writerow(headers)
-                    for row in rows:
-                        writer.writerow([row[h] for h in headers])
+            with open(file_path, "w", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                headers = list(rows[0].keys()) if rows else (fields + [m.name for m in m2m_fields])
+                writer.writerow(headers)
+                for row in rows:
+                    writer.writerow([
+                        json.dumps(row[h]) if isinstance(row[h], (list, dict)) else row[h]
+                        for h in headers
+                    ])
 
     # Create ZIP file
     zip_filename = f"{backup_folder_name}.zip"
