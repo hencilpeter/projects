@@ -542,7 +542,22 @@ def ewaybill_pdf(request, ewaybill_no):
             request_body=req_body, response_body=log_resp,
         )
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
-        filename = f"EWB_{ewaybill_no}.pdf"
+        # Default filename: eWayBill_<customer>_<currenttimestamp>.pdf
+        customer_name = ""
+        inv = Invoice.objects.filter(invoice_number=ewb.invoice_number).only('customer_name').first()
+        if inv and inv.customer_name:
+            customer_name = inv.customer_name
+        if not customer_name and ewb.payload_json:
+            try:
+                _pl = json.loads(ewb.payload_json)
+                customer_name = _pl.get('toTrdName') or ''
+            except Exception:
+                customer_name = ''
+        if not customer_name:
+            customer_name = ewb.invoice_number or 'Customer'
+        safe_customer = re.sub(r"[^A-Za-z0-9]+", "_", str(customer_name)).strip("_")[:60] or "Customer"
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"eWayBill_{safe_customer}_{timestamp}.pdf"
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
     except EwayBillError as exc:
