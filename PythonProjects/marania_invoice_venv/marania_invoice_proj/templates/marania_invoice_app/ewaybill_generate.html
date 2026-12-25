@@ -137,9 +137,9 @@
               <td>{{ item.item_description }}</td>
               <td>{{ item.item_hsn_code|default:"—" }}</td>
               <td class="text-end qty-col {% if not values.include_total_qty %}d-none{% endif %}">{{ item.item_quantity }}</td>
-              <td class="text-end">{{ item.taxable_amount }}</td>
-              <td class="text-end">{{ item.item_gst_amount }}</td>
-              <td class="text-end">{{ item.item_total_with_gst }}</td>
+              <td class="text-end">{{ item.taxable_amount|floatformat:2 }}</td>
+              <td class="text-end">{{ item.line_gst_amount|floatformat:2 }}</td>
+              <td class="text-end">{{ item.total_incl_gst|floatformat:2 }}</td>
             </tr>
             {% endfor %}
           </tbody>

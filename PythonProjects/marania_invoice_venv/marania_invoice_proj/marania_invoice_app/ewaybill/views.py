@@ -3,7 +3,7 @@ import base64
 import json
 import re
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, ROUND_DOWN
 
 from django.contrib import messages
 from django.http import HttpResponse
@@ -19,7 +19,7 @@ from ..modules import MODULE
 from . import client
 from .client import EwayBillError, redact
 from .crypto import decrypt_secret, encrypt_secret
-from .payload import build_eway_payload, default_form_values, clean_gstin, clean_vehicle_no
+from .payload import build_eway_payload, default_form_values, clean_gstin, clean_vehicle_no, invoice_pdf_summary
 
 
 def _get_config():
@@ -274,11 +274,12 @@ def ewaybill_generate(request, invoice_number):
     party = Parties.objects.filter(code=invoice.customer_code).first()
     items = list(InvoiceItem.objects.filter(invoice=invoice).order_by("id"))
     # Pre-compute taxable subtotal per item for the display table
-    for _item in items:
-        try:
-            _item.taxable_amount = (Decimal(str(_item.item_price or 0)) * Decimal(str(_item.item_quantity or 0))).quantize(Decimal("0.01"))
-        except Exception:
-            _item.taxable_amount = _item.item_total_with_gst or 0
+    # Values synced with the Invoice PDF (get_invoice_dictonaries logic)
+    pdf_summary = invoice_pdf_summary(invoice, items, company, party)
+    for _idx, _item in enumerate(items):
+        _item.taxable_amount = pdf_summary["item_amounts"][_idx] if _idx < len(pdf_summary["item_amounts"]) else Decimal("0.00")
+        _item.line_gst_amount = Decimal("0.00")
+        _item.total_incl_gst = _item.taxable_amount
 
     # Consolidated HSN-level summary for default display (individual items hidden)
     _groups = {}
@@ -292,19 +293,36 @@ def ewaybill_generate(request, invoice_number):
             _g["quantity"] += Decimal(str(_item.item_quantity or 0))
         except Exception:
             pass
-        try:
-            _g["taxable"] += Decimal(str(_item.taxable_amount or 0))
-        except Exception:
-            pass
-        try:
-            _g["gst"] += Decimal(str(_item.item_gst_amount or 0))
-        except Exception:
-            pass
-        try:
-            _g["total"] += Decimal(str(_item.item_total_with_gst or 0))
-        except Exception:
-            pass
+        _g["taxable"] += Decimal(str(_item.taxable_amount or 0))
     consolidated_items = list(_groups.values())
+
+    def _allocate_amount(total_amt, weights):
+        total_amt = Decimal(str(total_amt or 0)).quantize(Decimal("0.01"))
+        total_w = sum((Decimal(str(w or 0)) for w in weights), Decimal("0"))
+        shares = []
+        remaining = total_amt
+        for _i, _w in enumerate(weights):
+            if _i == len(weights) - 1:
+                share = remaining
+            else:
+                share = ((total_amt * Decimal(str(_w or 0))) / total_w).quantize(Decimal("0.01"), rounding=ROUND_DOWN) if total_w > 0 else Decimal("0.00")
+                remaining -= share
+            shares.append(share)
+        return shares
+
+    _round_diff = (pdf_summary["rounded_total"] - (pdf_summary["subtotal"] + pdf_summary["total_gst"])).quantize(Decimal("0.01"))
+
+    if consolidated_items:
+        _gst_shares = _allocate_amount(pdf_summary["total_gst"], [g["taxable"] for g in consolidated_items])
+        for _g, _gs in zip(consolidated_items, _gst_shares):
+            _g["gst"] = _gs
+            _g["total"] = (_g["taxable"] + _gs).quantize(Decimal("0.01"))
+
+    if items:
+        _line_gst_shares = _allocate_amount(pdf_summary["total_gst"], [it.taxable_amount for it in items])
+        for _it, _lg in zip(items, _line_gst_shares):
+            _it.line_gst_amount = _lg
+            _it.total_incl_gst = (Decimal(str(_it.taxable_amount)) + _lg).quantize(Decimal("0.01"))
 
     existing = (
         EwayBill.objects.filter(invoice_number=invoice.invoice_number)

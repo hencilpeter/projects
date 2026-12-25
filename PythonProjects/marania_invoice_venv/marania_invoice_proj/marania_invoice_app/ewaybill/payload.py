@@ -1,6 +1,6 @@
 """Build NIC E-Way Bill payload from Marania Invoice data."""
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP
 
 
 def _dec(value):
@@ -39,6 +39,58 @@ def _state_from_gstin(gstin):
     if len(g) >= 2 and g[:2].isdigit():
         return int(g[:2])
     return None
+
+
+def invoice_pdf_summary(invoice, items, company, party):
+    """Compute taxable lines, GST and totals exactly like the Invoice PDF
+    (get_invoice_dictonaries): line amount = (qty * price) truncated to 2 decimals,
+    CGST/SGST/IGST on subtotal truncated to 2 decimals, grand total half-up rounded."""
+    item_amounts = []
+    subtotal = Decimal("0.00")
+    for item in items:
+        try:
+            qty = _dec(getattr(item, "item_quantity", 0))
+            price = _dec(getattr(item, "item_price", 0))
+            amt = (qty * price).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+        except Exception:
+            amt = Decimal("0.00")
+        item_amounts.append(amt)
+        subtotal += amt
+    subtotal = subtotal.quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+
+    is_within_state = getattr(party, "is_within_state", None) if party else None
+    if is_within_state is None:
+        is_within_state = _dec(getattr(invoice, "igst_amount", 0)) <= 0
+
+    if company is not None:
+        cgst_rate = _dec(getattr(company, "cgst", 0))
+        sgst_rate = _dec(getattr(company, "sgst", 0))
+        igst_rate = _dec(getattr(company, "igst", 0))
+    else:
+        cgst_rate = sgst_rate = igst_rate = Decimal("0")
+
+    cgst = sgst = igst = Decimal("0.00")
+    if is_within_state:
+        cgst = (subtotal * cgst_rate / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+        sgst = (subtotal * sgst_rate / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+    else:
+        igst = (subtotal * igst_rate / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+
+    total_gst = (cgst + sgst + igst).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+    total = (subtotal + total_gst).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+    rounded_total = total.quantize(Decimal("1"), rounding=ROUND_HALF_UP).quantize(Decimal("0.01"))
+    round_off = (rounded_total - total).quantize(Decimal("0.01"))
+    return {
+        "item_amounts": item_amounts,
+        "subtotal": subtotal,
+        "cgst": cgst,
+        "sgst": sgst,
+        "igst": igst,
+        "total_gst": total_gst,
+        "total": total,
+        "rounded_total": rounded_total,
+        "round_off": round_off,
+    }
 
 
 def build_eway_payload(invoice, items, company, party, data, config=None):
@@ -104,18 +156,21 @@ def build_eway_payload(invoice, items, company, party, data, config=None):
     include_qty = str(data.get("include_total_qty") or "").strip().lower() in ("1", "true", "on", "yes")
     include_transporter_name = str(data.get("include_transporter_name") or "").strip().lower() in ("1", "true", "on", "yes")
 
+    pdf_totals = invoice_pdf_summary(invoice, items, company, party)
     intra_state = (from_state == to_state) or (_dec(invoice.igst_amount) <= 0 and (_dec(invoice.cgst_amount) > 0 or _dec(invoice.sgst_amount) > 0))
 
     item_list = []
     if include_items:
         item_no = 1
-        for item in items:
+        for _idx, item in enumerate(items):
             qty = _float(item.item_quantity, 2)
-            taxable = float(round(_dec(item.item_price) * _dec(item.item_quantity), 2))
-            if taxable <= 0:
-                taxable = float(round(max(_dec(getattr(item, "item_total_with_gst", 0)) - _dec(getattr(item, "item_gst_amount", 0)), Decimal("0")), 2))
+            taxable_dec = pdf_totals["item_amounts"][_idx] if _idx < len(pdf_totals["item_amounts"]) else Decimal("0.00")
+            taxable = float(taxable_dec)
             gst_amt = _float(getattr(item, "item_gst_amount", 0), 2)
-            rate = round((gst_amt / taxable) * 100, 2) if taxable > 0 else 0.0
+            if pdf_totals["subtotal"] > 0 and pdf_totals["total_gst"] > 0 and gst_amt == 0:
+                rate = round(float(pdf_totals["total_gst"] / pdf_totals["subtotal"] * Decimal("100")), 2)
+            else:
+                rate = round((gst_amt / taxable) * 100, 2) if taxable > 0 else 0.0
             hsn_raw = re.sub(r"\D", "", str(item.item_hsn_code or ""))
             hsn_value = int(hsn_raw) if hsn_raw else ""
             description = item.item_description or item.item_spec or getattr(config, "default_item_name", None) or "Goods"
@@ -139,24 +194,29 @@ def build_eway_payload(invoice, items, company, party, data, config=None):
     else:
         # Consolidated view (default): keep item descriptions out; group by HSN code.
         grouped = {}
-        for item in items:
+        for _idx, item in enumerate(items):
             hsn_raw = re.sub(r"\D", "", str(item.item_hsn_code or ""))
             key = hsn_raw
             qty = _float(item.item_quantity, 2)
-            taxable = float(round(_dec(item.item_price) * _dec(item.item_quantity), 2))
-            if taxable <= 0:
-                taxable = float(round(max(_dec(getattr(item, "item_total_with_gst", 0)) - _dec(getattr(item, "item_gst_amount", 0)), Decimal("0")), 2))
+            taxable_dec = pdf_totals["item_amounts"][_idx] if _idx < len(pdf_totals["item_amounts"]) else Decimal("0.00")
             gst_amt = _float(getattr(item, "item_gst_amount", 0), 2)
             if key not in grouped:
-                grouped[key] = {"qty": 0.0, "taxable": 0.0, "gst": 0.0}
+                grouped[key] = {"qty": 0.0, "taxable": Decimal("0.00"), "gst": 0.0}
             grouped[key]["qty"] += qty
-            grouped[key]["taxable"] += taxable
+            grouped[key]["taxable"] += taxable_dec
             grouped[key]["gst"] += gst_amt
+        _total_rate = 0.0
+        if pdf_totals["subtotal"] > 0 and pdf_totals["total_gst"] > 0:
+            _total_rate = round(float(pdf_totals["total_gst"] / pdf_totals["subtotal"] * Decimal("100")), 2)
         item_no = 1
         for key, g in grouped.items():
-            taxable = round(g["taxable"], 2)
-            gst_total = round(g["gst"], 2)
-            rate = round((gst_total / taxable) * 100, 2) if taxable > 0 else 0.0
+            taxable = float(g["taxable"])
+            if len(grouped) == 1:
+                gst_total = float(pdf_totals["total_gst"])
+                rate = _total_rate
+            else:
+                gst_total = round(g["gst"], 2)
+                rate = round((gst_total / taxable) * 100, 2) if taxable > 0 else 0.0
             hsn_value = int(key) if key else ""
             _row = {
                 "itemNo": item_no,
@@ -180,11 +240,11 @@ def build_eway_payload(invoice, items, company, party, data, config=None):
     from_place = (data.get("from_place") or getattr(config, "default_from_place", "") or getattr(company, "company_state", "") or "").strip()
     to_place = (data.get("to_place") or invoice.destination or invoice.ship_to_customer_name or (party.name if party else "") or getattr(config, "default_to_place", "") or "").strip()
 
-    subtotal = _float(invoice.subtotal)
-    cgst = _float(invoice.cgst_amount)
-    sgst = _float(invoice.sgst_amount)
-    igst = _float(invoice.igst_amount)
-    gross = _float(invoice.gross_total) or float(round(_dec(subtotal) + _dec(cgst) + _dec(sgst) + _dec(igst), 2))
+    subtotal = float(pdf_totals["subtotal"])
+    cgst = float(pdf_totals["cgst"])
+    sgst = float(pdf_totals["sgst"])
+    igst = float(pdf_totals["igst"])
+    gross = float(pdf_totals["rounded_total"])
 
     # NIC requires both Bill-To/Ship-To state codes:
     # actFromStateCode = Bill From (supplier GSTIN state), fromStateCode = Dispatch From
