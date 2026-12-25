@@ -180,6 +180,12 @@ def build_eway_payload(invoice, items, company, party, data, config=None):
     igst = _float(invoice.igst_amount)
     gross = _float(invoice.gross_total) or float(round(_dec(subtotal) + _dec(cgst) + _dec(sgst) + _dec(igst), 2))
 
+    # NIC requires both Bill-To/Ship-To state codes:
+    # actFromStateCode = Bill From (supplier GSTIN state), fromStateCode = Dispatch From
+    # actToStateCode   = Bill To   (recipient GSTIN state), toStateCode = Ship To
+    act_from_state = _state_from_gstin(from_gstin) or from_state
+    act_to_state = (_state_from_gstin(to_gstin) if to_gstin != "URP" else None) or to_state
+
     supply_type = str(getattr(config, "supply_type", "O") or "O").strip() or "O"
     try:
         sub_supply_type = int(getattr(config, "sub_supply_type", 1) or 1)
@@ -204,6 +210,7 @@ def build_eway_payload(invoice, items, company, party, data, config=None):
         "fromPlace": from_place[:50],
         "fromPincode": int(from_pincode),
         "fromStateCode": from_state,
+        "actFromStateCode": act_from_state,
         "toGstin": to_gstin,
         "toTrdName": (invoice.customer_name or (party.name if party else "") or "")[:100],
         "toAddr1": to_addr,
@@ -211,6 +218,7 @@ def build_eway_payload(invoice, items, company, party, data, config=None):
         "toPlace": to_place[:50],
         "toPincode": int(to_pincode),
         "toStateCode": to_state,
+        "actToStateCode": act_to_state,
         "transactionType": transaction_type,
         "transMode": trans_mode,
         "transDistance": distance,
