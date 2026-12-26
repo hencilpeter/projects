@@ -441,9 +441,30 @@ function setDefaultMonthYear() {
 setDefaultMonthYear();
 
 var _autoPopulateTimer = null;
+var _autoPopulateSeq = 0;
 function debouncedAutoPopulate() {
     if (_autoPopulateTimer) clearTimeout(_autoPopulateTimer);
     _autoPopulateTimer = setTimeout(autoPopulateValues, 500);
+}
+
+function _setFieldValue(id, value, fallback) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.value = (value !== null && value !== undefined && value !== '') ? value : fallback;
+}
+
+function clearEntryFields() {
+    _setFieldValue('ti_key', '', '');
+    _setFieldValue('ti_opening_stock', '', '0.00');
+    _setFieldValue('ti_stock_in', '', '0.00');
+    _setFieldValue('ti_sales_out', '', '0.00');
+    _setFieldValue('ti_waste_used', '', '0.00');
+    _setFieldValue('ti_balance', '', '0.00');
+    _setFieldValue('ti_daily_usage', '', '0.00');
+    _setFieldValue('ti_usage_basis', '', 'Average');
+    _setFieldValue('ti_days_left', '', '');
+    _setFieldValue('ti_est_stock_out_date', '', '');
+    _setFieldValue('ti_remark', '', '');
 }
 
 function autoPopulateValues() {
@@ -451,41 +472,45 @@ function autoPopulateValues() {
     var twine = document.getElementById('ti_twine').value;
 
     if (!monthYear || !twine) {
-        // Clear auto-filled fields when month/twine is cleared
-        document.getElementById('ti_opening_stock').value = '0.00';
-        document.getElementById('ti_stock_in').value = '0.00';
-        document.getElementById('ti_sales_out').value = '0.00';
-        document.getElementById('ti_daily_usage').value = '0.00';
-        calcBalance();
+        // Cancel any in-flight lookup and clear all fields when clearing selection
+        _autoPopulateSeq++;
+        clearEntryFields();
         return;
     }
 
     // Extract material code from twine selection (format: code-displayname)
     var materialCode = twine.split('-')[0].trim();
+    var requestSeq = ++_autoPopulateSeq;
 
     console.log('Auto-populating: monthYear=' + monthYear + ', twine=' + twine + ', materialCode=' + materialCode);
 
     fetch('/invoice/get-twine-inventory-data/?month_year=' + monthYear + '&material_code=' + materialCode + '&twine=' + encodeURIComponent(twine))
         .then(response => response.json())
         .then(data => {
+            if (requestSeq !== _autoPopulateSeq) return;
             console.log('Response data:', data);
             if (data.debug) {
                 console.log('Debug info:', data.debug);
             }
-            // Always overwrite so switching to a different twine/month refreshes everything
-            if (data.opening_stock !== null && data.opening_stock !== undefined) {
-                document.getElementById('ti_opening_stock').value = data.opening_stock;
+            // Populate all fields from the saved record (or calculated defaults for a new record)
+            _setFieldValue('ti_key', data.ti_key, '');
+            if (data.twine) {
+                _setFieldValue('ti_twine', data.twine, twine);
             }
-            if (data.stock_in !== null && data.stock_in !== undefined) {
-                document.getElementById('ti_stock_in').value = data.stock_in;
-            }
-            if (data.sales_out !== null && data.sales_out !== undefined) {
-                document.getElementById('ti_sales_out').value = data.sales_out;
-            }
-            if (data.daily_usage !== null && data.daily_usage !== undefined) {
-                document.getElementById('ti_daily_usage').value = data.daily_usage;
-            }
+            _setFieldValue('ti_opening_stock', data.opening_stock, '0.00');
+            _setFieldValue('ti_stock_in', data.stock_in, '0.00');
+            _setFieldValue('ti_sales_out', data.sales_out, '0.00');
+            _setFieldValue('ti_waste_used', data.waste_used, '0.00');
+            _setFieldValue('ti_daily_usage', data.daily_usage, '0.00');
+            _setFieldValue('ti_usage_basis', data.usage_basis, 'Average');
+            _setFieldValue('ti_remark', data.remark, '');
             calcBalance();
+            // Keep stored derived values for an existing saved record
+            if (data.saved) {
+                _setFieldValue('ti_balance', data.balance, document.getElementById('ti_balance').value);
+                _setFieldValue('ti_days_left', data.days_left, '');
+                _setFieldValue('ti_est_stock_out_date', data.est_stock_out_date, '');
+            }
         })
         .catch(error => {
             console.error('Error fetching inventory data:', error);
@@ -596,24 +621,6 @@ function editTI(tiKey) {
     if (!ti) return;
     editingTIKey = tiKey;
     setFormData(ti);
-    // Refresh Sales Out with live consumption (saved opening/stock/daily stay as stored)
-    refreshEditSalesOut();
-}
-
-function refreshEditSalesOut() {
-    var monthYear = document.getElementById('ti_month_year').value;
-    var twine = document.getElementById('ti_twine').value;
-    if (!monthYear || !twine) return;
-    var materialCode = twine.split('-')[0].trim();
-    fetch('/invoice/get-twine-inventory-data/?month_year=' + monthYear + '&material_code=' + materialCode + '&twine=' + encodeURIComponent(twine))
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-            if (data.sales_out !== null && data.sales_out !== undefined) {
-                document.getElementById('ti_sales_out').value = data.sales_out;
-            }
-            calcBalance();
-        })
-        .catch(function(e) { console.error('Error refreshing edit sales out:', e); });
 }
 
 function setFormData(data) {
@@ -630,13 +637,16 @@ function setFormData(data) {
     document.getElementById('ti_est_stock_out_date').value = data.est_stock_out_date || '';
     document.getElementById('ti_remark').value = data.remark || '';
     calcBalance();
+    // Preserve the saved derived values after recalculation
+    _setFieldValue('ti_balance', data.balance, document.getElementById('ti_balance').value);
+    _setFieldValue('ti_days_left', data.days_left, '');
+    _setFieldValue('ti_est_stock_out_date', data.est_stock_out_date, '');
 
     var collapseEl = document.getElementById("twineForm");
     var bsCollapse = bootstrap.Collapse.getInstance(collapseEl) || new bootstrap.Collapse(collapseEl, {toggle: false});
     if (!collapseEl.classList.contains("show")) {
         bsCollapse.show();
     }
-    calcBalance();
 }
 
 function resetTI() {

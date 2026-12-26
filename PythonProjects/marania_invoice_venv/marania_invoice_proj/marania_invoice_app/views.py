@@ -6919,22 +6919,8 @@ def twine_inventory_entry(request):
             if existing_ti:
                 TwineInventory.objects.filter(ti_key=existing_ti.ti_key).update(**data)
             else:
-                # Carry-forward logic: Get previous month's balance as opening stock
-                if month and year and twine:
-                    # Calculate previous month and year
-                    prev_month = month - 1
-                    prev_year = year
-                    if prev_month == 0:
-                        prev_month = 12
-                        prev_year = year - 1
-                    
-                    # Get previous month's entry for the same twine
-                    prev_ti = TwineInventory.objects.filter(month=prev_month, year=prev_year, twine=twine).first()
-                    if prev_ti:
-                        # Use previous month's balance as opening stock
-                        data["opening_stock"] = prev_ti.balance
-                        data["balance"] = prev_ti.balance + stock_in - sales_out - waste_used
-                
+                # Preserve the opening stock submitted by the user (changing it
+                # must not be overwritten with the previous month's balance).
                 TwineInventory.objects.create(**data)
 
         messages.success(request, "Twine Inventory entry saved successfully.")
@@ -7128,6 +7114,47 @@ def get_twine_inventory_data(request):
 
     debug_info.append(f"Request: month_year={month_year}, material_code={material_code}, parsed_year={year}, parsed_month={month}")
 
+    # If the selected month + twine already has a saved inventory record,
+    # return those saved values so the entry form can be used for updates.
+    if year and month:
+        if not material_code and twine_value and "-" in twine_value:
+            material_code = twine_value.split("-")[0].strip()
+        current_inventory = None
+        if twine_value:
+            current_inventory = TwineInventory.objects.filter(
+                year=year, month=month, twine=twine_value
+            ).first()
+        if not current_inventory and material_code:
+            current_inventory = (
+                TwineInventory.objects.filter(year=year, month=month, twine__istartswith=material_code + "-").first()
+                or TwineInventory.objects.filter(year=year, month=month, twine__iexact=material_code).first()
+            )
+        if current_inventory:
+            debug_info.append(
+                f"Using saved inventory: ti_key={current_inventory.ti_key}, "
+                f"opening_stock={current_inventory.opening_stock}, stock_in={current_inventory.stock_in}, "
+                f"sales_out={current_inventory.sales_out}, waste_used={current_inventory.waste_used}, "
+                f"daily_usage={current_inventory.daily_usage}"
+            )
+            return JsonResponse({
+                "saved": True,
+                "ti_key": current_inventory.ti_key,
+                "month_year": f"{current_inventory.year}-{current_inventory.month:02d}",
+                "twine": current_inventory.twine or twine_value,
+                "opening_stock": str(current_inventory.opening_stock or 0),
+                "stock_in": str(current_inventory.stock_in or 0),
+                "sales_out": str(current_inventory.sales_out or 0),
+                "waste_used": str(current_inventory.waste_used or 0),
+                "balance": str(current_inventory.balance or 0),
+                "daily_usage": str(current_inventory.daily_usage or 0),
+                "usage_basis": current_inventory.usage_basis or "Average",
+                "days_left": current_inventory.days_left if current_inventory.days_left is not None else "",
+                "est_stock_out_date": current_inventory.est_stock_out_date.strftime("%Y-%m-%d") if current_inventory.est_stock_out_date else "",
+                "remark": current_inventory.remark or "",
+                "debug": debug_info,
+            })
+
+    usage_basis_prev = "Average"
     if year and month and material_code:
         # Get material name for matching
         material_name = None
@@ -7217,15 +7244,27 @@ def get_twine_inventory_data(request):
         if prev_inventory:
             opening_stock = prev_inventory.balance
             daily_usage_prev = prev_inventory.daily_usage or Decimal("0")
+            usage_basis_prev = prev_inventory.usage_basis or "Average"
             debug_info.append(f"Found previous inventory: ti_key={prev_inventory.ti_key}, balance={prev_inventory.balance}, daily_usage={daily_usage_prev}")
         else:
             debug_info.append("No previous inventory found for this twine")
 
+    fallback_balance = opening_stock + stock_in - sales_out
     return JsonResponse({
+        "saved": False,
+        "ti_key": "",
+        "month_year": f"{year}-{month:02d}" if (year and month) else "",
+        "twine": twine_value,
         "stock_in": str(stock_in),
         "sales_out": str(sales_out),
         "opening_stock": str(opening_stock),
+        "waste_used": "0",
+        "balance": str(fallback_balance),
         "daily_usage": str(daily_usage_prev),
+        "usage_basis": usage_basis_prev,
+        "days_left": "",
+        "est_stock_out_date": "",
+        "remark": "",
         "debug": debug_info,
     })
 
