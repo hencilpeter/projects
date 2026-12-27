@@ -2,7 +2,7 @@
 # Django core
 # =======================
 from django.shortcuts import render, redirect, reverse 
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, JsonResponse, HttpResponseForbidden
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.template.loader import get_template 
@@ -2375,6 +2375,131 @@ def backup_import_all(request):
     return render(request, 'marania_invoice_app/backup_import_all.html')
 
 
+def _build_full_backup_zip(export_format='json'):
+    """Create a full JSON/CSV ZIP backup of all app models in MEDIA_ROOT.
+
+    Returns (zip_filename, zip_path). Raises on any failure and removes any
+    partial archive so callers can safely abort destructive actions.
+    """
+    export_format = (export_format or 'json').lower()
+    if export_format not in ('json', 'csv'):
+        export_format = 'json'
+
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    base_name = f"marania_backup_{export_format}_{timestamp}"
+    backup_folder_name = base_name
+    suffix = 1
+    while (
+        os.path.exists(os.path.join(settings.MEDIA_ROOT, backup_folder_name))
+        or os.path.exists(os.path.join(settings.MEDIA_ROOT, backup_folder_name + ".zip"))
+    ):
+        suffix += 1
+        backup_folder_name = f"{base_name}_{suffix}"
+
+    os.makedirs(settings.MEDIA_ROOT, exist_ok=True)
+    backup_folder_path = os.path.join(settings.MEDIA_ROOT, backup_folder_name)
+    zip_filename = f"{backup_folder_name}.zip"
+    zip_path = os.path.join(settings.MEDIA_ROOT, zip_filename)
+    os.makedirs(backup_folder_path, exist_ok=True)
+
+    try:
+        # Export each model as a separate file
+        for model in apps.get_app_config('marania_invoice_app').get_models():
+            model_name = model.__name__
+            filename = f"{model_name}.{export_format}"
+            file_path = os.path.join(backup_folder_path, filename)
+
+            # Get FK field mappings for export (same lookup rule as importer)
+            fk_fields = {}
+            for field in model._meta.fields:
+                if isinstance(field, ForeignKey) and field.remote_field:
+                    fk_fields[field.name] = (field.remote_field.model, fk_lookup_field(field))
+
+            m2m_fields = list(model._meta.many_to_many)
+            fields = [f.name for f in model._meta.fields]
+
+            rows = []
+            for obj in model.objects.all():
+                row = {}
+                for f_name in fields:
+                    if f_name in fk_fields:
+                        raw_value = getattr(obj, f_name + '_id', None)
+                        if raw_value is None:
+                            row[f_name] = None
+                            continue
+                        rel_model, rel_field_name = fk_fields[f_name]
+                        try:
+                            if rel_field_name == rel_model._meta.pk.name:
+                                row[f_name] = raw_value
+                            else:
+                                related_obj = rel_model.objects.get(pk=raw_value)
+                                row[f_name] = getattr(related_obj, rel_field_name, raw_value)
+                        except Exception:
+                            row[f_name] = raw_value
+                    else:
+                        row[f_name] = getattr(obj, f_name)
+                # Export ManyToMany values (list of related PK values)
+                for m2m in m2m_fields:
+                    row[m2m.name] = m2m_export_values(obj, m2m)
+                rows.append(row)
+
+            if export_format == "json":
+                with open(file_path, "w", encoding="utf-8") as f:
+                    json.dump(rows, f, indent=2, default=str)
+            elif export_format == "csv":
+                with open(file_path, "w", newline="", encoding="utf-8") as f:
+                    writer = csv.writer(f)
+                    headers = list(rows[0].keys()) if rows else (fields + [m.name for m in m2m_fields])
+                    writer.writerow(headers)
+                    for row in rows:
+                        writer.writerow([
+                            json.dumps(row[h]) if isinstance(row[h], (list, dict)) else row[h]
+                            for h in headers
+                        ])
+
+        # Create ZIP file
+        with ZipFile(zip_path, "w") as zipf:
+            for root, dirs, files in os.walk(backup_folder_path):
+                for file in files:
+                    zipf.write(os.path.join(root, file), arcname=file)
+
+        # Verify the archive before treating the backup as successful
+        if not os.path.exists(zip_path) or os.path.getsize(zip_path) <= 0:
+            raise RuntimeError("Backup archive is empty.")
+        with ZipFile(zip_path, "r") as zipf:
+            bad_file = zipf.testzip()
+            if bad_file is not None:
+                raise RuntimeError(f"Backup archive verification failed at {bad_file}.")
+            if not zipf.namelist():
+                raise RuntimeError("Backup archive contains no files.")
+        return zip_filename, zip_path
+    except Exception:
+        if os.path.exists(zip_path):
+            try:
+                os.remove(zip_path)
+            except OSError:
+                pass
+        raise
+    finally:
+        # Cleanup the temporary folder after zipping/cleanup
+        if os.path.isdir(backup_folder_path):
+            for root, dirs, files in os.walk(backup_folder_path, topdown=False):
+                for file in files:
+                    try:
+                        os.remove(os.path.join(root, file))
+                    except OSError:
+                        pass
+                for dir in dirs:
+                    try:
+                        os.rmdir(os.path.join(root, dir))
+                    except OSError:
+                        pass
+            try:
+                os.rmdir(backup_folder_path)
+            except OSError:
+                pass
+
+
 def backup_export_all(request):
     """
     Export all models in 'marania_invoice_app' as separate JSON or CSV files
@@ -2388,98 +2513,194 @@ def backup_export_all(request):
         return render(request, 'marania_invoice_app/backup_export_all.html')
 
     export_format = export_format.lower()
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup_folder_name = f"marania_backup_{export_format}_{timestamp}"
-    backup_folder_path = os.path.join(settings.MEDIA_ROOT, backup_folder_name)
-
-    os.makedirs(backup_folder_path, exist_ok=True)
-
-    # Export each model as a separate file
-    for model in apps.get_app_config('marania_invoice_app').get_models():
-        model_name = model.__name__
-        filename = f"{model_name}.{export_format}"
-        file_path = os.path.join(backup_folder_path, filename)
-
-        # Get FK field mappings for export (same lookup rule as importer)
-        fk_fields = {}
-        for field in model._meta.fields:
-            if isinstance(field, ForeignKey) and field.remote_field:
-                fk_fields[field.name] = (field.remote_field.model, fk_lookup_field(field))
-
-        m2m_fields = list(model._meta.many_to_many)
-        fields = [f.name for f in model._meta.fields]
-
-        rows = []
-        for obj in model.objects.all():
-            row = {}
-            for f_name in fields:
-                if f_name in fk_fields:
-                    raw_value = getattr(obj, f_name + '_id', None)
-                    if raw_value is None:
-                        row[f_name] = None
-                        continue
-                    rel_model, rel_field_name = fk_fields[f_name]
-                    try:
-                        if rel_field_name == rel_model._meta.pk.name:
-                            row[f_name] = raw_value
-                        else:
-                            related_obj = rel_model.objects.get(pk=raw_value)
-                            row[f_name] = getattr(related_obj, rel_field_name, raw_value)
-                    except Exception:
-                        row[f_name] = raw_value
-                else:
-                    row[f_name] = getattr(obj, f_name)
-            # Export ManyToMany values (list of related PK values)
-            for m2m in m2m_fields:
-                row[m2m.name] = m2m_export_values(obj, m2m)
-            rows.append(row)
-
-        if export_format == "json":
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(rows, f, indent=2, default=str)
-        elif export_format == "csv":
-            with open(file_path, "w", newline="", encoding="utf-8") as f:
-                writer = csv.writer(f)
-                headers = list(rows[0].keys()) if rows else (fields + [m.name for m in m2m_fields])
-                writer.writerow(headers)
-                for row in rows:
-                    writer.writerow([
-                        json.dumps(row[h]) if isinstance(row[h], (list, dict)) else row[h]
-                        for h in headers
-                    ])
-
-    # Create ZIP file
-    zip_filename = f"{backup_folder_name}.zip"
-    zip_path = os.path.join(settings.MEDIA_ROOT, zip_filename)
-    with ZipFile(zip_path, "w") as zipf:
-        for root, dirs, files in os.walk(backup_folder_path):
-            for file in files:
-                zipf.write(os.path.join(root, file), arcname=file)
-
-    # Cleanup the folder after zipping
-    for root, dirs, files in os.walk(backup_folder_path, topdown=False):
-        for file in files:
-            os.remove(os.path.join(root, file))
-        for dir in dirs:
-            os.rmdir(os.path.join(root, dir))
-    os.rmdir(backup_folder_path)
+    zip_filename, zip_path = _build_full_backup_zip(export_format)
 
     # Serve ZIP as download
     with open(zip_path, "rb") as f:
         response = HttpResponse(f.read(), content_type="application/zip")
         response['Content-Disposition'] = f'attachment; filename="{zip_filename}"'
         return response
-    
+
+
+def _sqlite_file_stats():
+    """Return SQLite database file size/page stats (or None for non-SQLite)."""
+    from django.db import connection
+    if connection.vendor != "sqlite":
+        return None
+    db_name = str(connection.settings_dict.get("NAME") or "")
+    if not db_name or db_name == ":memory:":
+        return None
+    page_count = free_pages = page_size = 0
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("PRAGMA page_count")
+            page_count = (cursor.fetchone() or [0])[0] or 0
+            cursor.execute("PRAGMA freelist_count")
+            free_pages = (cursor.fetchone() or [0])[0] or 0
+            cursor.execute("PRAGMA page_size")
+            page_size = (cursor.fetchone() or [0])[0] or 0
+    except Exception:
+        pass
+    size = os.path.getsize(db_name) if os.path.exists(db_name) else 0
+    return {
+        "name": db_name,
+        "size": size,
+        "page_count": page_count,
+        "free_pages": free_pages,
+        "page_size": page_size,
+    }
+
+
+def _compact_sqlite_database():
+    """Reclaim free SQLite pages left behind after bulk deletes (VACUUM)."""
+    from django.db import connection
+    if connection.vendor != "sqlite" or connection.in_atomic_block:
+        return False
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("VACUUM")
+        return True
+    except Exception:
+        return False
 
 
 @login_required
 def backup_clean_all(request):
-    if request.method == "POST":
-        # TODO: implement irreversible clean logic
-        messages.warning(request, "⚠️ All data has been cleaned successfully.")
-        return redirect('dashboard')
+    from .auth_views import _admin_required
+    if not _admin_required(request.user):
+        return HttpResponseForbidden("You do not have permission to access this area.")
 
-    return render(request, 'marania_invoice_app/backup_clean_all.html')
+    if request.method == "POST":
+        from .serializers import IMPORT_ORDER, MODEL_REGISTRY
+
+        # Step 1: Confirm the administrator's current password.
+        password = request.POST.get("password") or ""
+        if not password:
+            messages.error(request, "Please enter your password to confirm Clean All.")
+            return redirect("backup_clean_all")
+        if not request.user.check_password(password):
+            messages.error(request, "Incorrect password. Clean All was not executed.")
+            return redirect("backup_clean_all")
+
+        # Step 2: Take full JSON and CSV backups first; abort if either fails.
+        backup_files = []
+        try:
+            for _fmt in ("json", "csv"):
+                _backup_filename, _backup_path = _build_full_backup_zip(_fmt)
+                backup_files.append((_backup_filename, _backup_path))
+            for _backup_filename, _backup_path in backup_files:
+                if not os.path.exists(_backup_path) or os.path.getsize(_backup_path) <= 0:
+                    raise RuntimeError(f"Backup file {_backup_filename} was not created correctly.")
+        except Exception as exc:
+            # Remove any backup created during this failed attempt
+            for _backup_filename, _backup_path in backup_files:
+                try:
+                    if os.path.exists(_backup_path):
+                        os.remove(_backup_path)
+                except OSError:
+                    pass
+            messages.error(
+                request,
+                f"Clean All aborted because the full JSON/CSV backup failed ({exc}). No data was deleted.",
+            )
+            return redirect("backup_clean_all")
+        backup_filenames = [fn for fn, _path in backup_files]
+
+        # Preserve system/user configuration required for the application to
+        # remain usable after cleaning business data.
+        protected_models = {
+            "ApplicationModule",
+            "UserCategory",
+            "UserProfile",
+            "CompanySettings",
+            "EwayBillConfig",
+        }
+
+        deleted_counts = {}
+        try:
+            with transaction.atomic():
+                # Delete children before parents. IMPORT_ORDER is dependency
+                # ordered, so reverse it; append any unlisted models first.
+                actual_models = [
+                    m.__name__ for m in apps.get_app_config("marania_invoice_app").get_models()
+                ]
+                delete_order = list(reversed(IMPORT_ORDER))
+                for model_name in actual_models:
+                    if model_name not in delete_order:
+                        delete_order.insert(0, model_name)
+
+                for model_name in delete_order:
+                    if model_name in protected_models:
+                        continue
+                    model = MODEL_REGISTRY.get(model_name)
+                    if model is None:
+                        try:
+                            model = apps.get_model("marania_invoice_app", model_name)
+                        except LookupError:
+                            continue
+                    qs = model.objects.all()
+                    count = qs.count()
+                    if count:
+                        qs.delete()
+                        deleted_counts[model_name] = count
+        except Exception as exc:
+            messages.error(
+                request,
+                f"Clean All failed. No data was deleted ({exc}). "
+                f"Backups are available as {', '.join(backup_filenames)}.",
+            )
+            return redirect("backup_clean_all")
+
+        total_deleted = sum(deleted_counts.values())
+        compacted = _compact_sqlite_database()
+        messages.success(
+            request,
+            f"Full JSON and CSV backups saved as {', '.join(backup_filenames)}. "
+            f"All business data cleaned successfully ({total_deleted} records deleted). "
+            "User accounts/permissions, company settings, and E-Way Bill settings were preserved."
+            + (" Database space reclaimed (VACUUM)." if compacted else ""),
+        )
+        return redirect("dashboard")
+
+    return render(request, "marania_invoice_app/backup_clean_all.html")
+
+
+@login_required
+def compact_database(request):
+    from .auth_views import _admin_required
+    if not _admin_required(request.user):
+        return HttpResponseForbidden("You do not have permission to access this area.")
+
+    before = _sqlite_file_stats()
+    compacted = False
+    error_message = ""
+
+    if before is None:
+        error_message = "Database compaction is available only for SQLite databases."
+        messages.error(request, error_message)
+    else:
+        compacted = _compact_sqlite_database()
+        if compacted:
+            messages.success(
+                request,
+                "SQLite database compacted successfully (VACUUM). No data was modified.",
+            )
+        else:
+            error_message = "Database compaction could not run. It may be busy or inside an active transaction. Please try again."
+            messages.error(request, error_message)
+
+    after = _sqlite_file_stats()
+    reclaimed = 0
+    if before and after:
+        reclaimed = max(0, int(before.get("size") or 0) - int(after.get("size") or 0))
+
+    return render(request, "marania_invoice_app/compact_database.html", {
+        "before": before,
+        "after": after,
+        "reclaimed": reclaimed,
+        "compacted": compacted,
+        "error_message": error_message,
+    })
 
 
 @login_required

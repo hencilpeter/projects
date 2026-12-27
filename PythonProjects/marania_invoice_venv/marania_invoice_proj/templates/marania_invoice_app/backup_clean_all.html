@@ -6,13 +6,26 @@
 
   <div class="alert alert-danger">
     <strong>Warning!</strong><br>
-    This action will permanently delete <b>ALL DATA</b>.
-    This cannot be undone.
+    This action will permanently delete <b>ALL business data</b> —
+    including invoices, sales, purchases, orders, parties, materials, products,
+    price lists, payments, expenses, settlements, inventory, E-Way Bills and logs.
+    This cannot be undone. Export a backup first if needed.
+  </div>
+  <div class="alert alert-info">
+    User accounts and permissions, company settings, and E-Way Bill settings will be preserved.<br>
+    Full backups (JSON and CSV ZIP) will be created automatically <strong>before</strong> any data is deleted.
+    After cleaning, the SQLite database file is compacted to reclaim disk space.
   </div>
 
   <form method="post"
-        onsubmit="return confirm('This action is irreversible. Continue?');">
+        onsubmit="return confirm('This action will create a full backup and then permanently delete all business data. Continue?');">
     {% csrf_token %}
+    <div class="mb-3" style="max-width:360px;">
+      <label for="clean_all_password" class="form-label">Confirm your account password</label>
+      <input type="password" name="password" id="clean_all_password" class="form-control"
+             autocomplete="current-password" required placeholder="Enter your password">
+      <div class="form-text">Required for security before running Clean All.</div>
+    </div>
     <button class="btn btn-danger">
       Clean All
     </button>

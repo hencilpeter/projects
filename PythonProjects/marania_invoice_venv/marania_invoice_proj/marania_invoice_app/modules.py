@@ -130,6 +130,7 @@ MODULE_REGISTRY = [
             "/import-all",
             "/export-all",
             "/clean-all",
+            "/compact-database",
             "/sync",
         ],
         "sort_order": 8,
