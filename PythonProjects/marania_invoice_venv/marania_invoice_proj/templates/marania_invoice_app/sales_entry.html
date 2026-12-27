@@ -1427,7 +1427,20 @@ function buildViewTableWithSums(items, columns, date, title) {
                 columnSums[col.key] += parseFloat(weight) || 0;
             }
             else val = d[col.key] || '';
-            td.textContent = val;
+            if (col.key === 'net_spec') {
+                var colourSuffix = colour ? '-' + colour : '';
+                if (colourSuffix && val.slice(-colourSuffix.length) === colourSuffix) {
+                    td.appendChild(document.createTextNode(val.slice(0, -colourSuffix.length)));
+                    var colourSpan = document.createElement('span');
+                    colourSpan.style.fontWeight = '600';
+                    colourSpan.textContent = colourSuffix;
+                    td.appendChild(colourSpan);
+                } else {
+                    td.textContent = val;
+                }
+            } else {
+                td.textContent = val;
+            }
             if (col.key === 'piece_count' || col.key === 'initial_weight' || col.key === 'processed_weight' || col.key === 'weight_sum') {
                 td.className = 'col-center';
             }
