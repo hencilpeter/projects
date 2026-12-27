@@ -1390,7 +1390,8 @@ function buildViewTableWithSums(items, columns, date, title) {
     });
     
     items.forEach(function(d, idx) {
-        var note = ((d.colour || 'White') + ' | ' + (d.remarks || '')).replace(/\s*\|\s*$/, '');
+        var colour = (d.colour || 'White').toString().trim().toUpperCase();
+        var note = (d.remarks || '').toString().trim();
         var row = document.createElement('tr');
         var td = document.createElement('td');
         td.className = 'col-center';
@@ -1402,7 +1403,7 @@ function buildViewTableWithSums(items, columns, date, title) {
             if (col.key === 'note') val = note;
             else if (col.key === 'net_spec') {
                 var twinePrefix = d.twine ? d.twine + '-' : '';
-                val = twinePrefix + (d.speification || '') + (d.piece_weight ? '-PW(' + d.piece_weight + ')' : '');
+                val = twinePrefix + (d.speification || '') + (d.piece_weight ? '-PW(' + d.piece_weight + ')' : '') + (colour ? '-' + colour : '');
             }
             else if (col.key === 'speification') {
                 var twinePrefix = d.twine ? d.twine + '-' : '';
@@ -1500,18 +1501,18 @@ function viewSalesList() {
 
     var salesCols = [
         { label: 'Customer', key: 'customer' , width: '200px'},
-        { label: 'Net Spec', key: 'net_spec' , width: '230px'},
+        { label: 'Net Spec', key: 'net_spec' , width: '288px'},
         { label: 'Piece Count', key: 'piece_count', width: '70px', isSum: true },
         { label: 'Ini.Weight(KG)', key: 'initial_weight', width: '90px', isSum: true },
         { label: 'Proc.Weight(KG)', key: 'processed_weight', width: '95px', isSum: true },
-        { label: 'Note', key: 'note' , width: '250px'}
+        { label: 'Note', key: 'note' , width: '188px'}
     ];
     var procCols = [
         { label: 'Customer', key: 'customer', width: '200px' },
-        { label: 'Net Spec', key: 'net_spec' , width: '230px'},
+        { label: 'Net Spec', key: 'net_spec' , width: '288px'},
         { label: 'Piece Count', key: 'piece_count', width: '60px', isSum: true },
         { label: 'Weight(KG)', key: 'weight_sum', width: '60px', isSum: true },
-        { label: 'Note', key: 'note', width: '250px' }
+        { label: 'Note', key: 'note', width: '188px' }
     ];
 
     buildViewTableWithSums(allItems, procCols, date, 'Marania Processing List');
@@ -2461,18 +2462,18 @@ function viewSelectedSales() {
 
     var salesCols = [
         { label: 'CUSTOMER', key: 'customer' , width: '200px'},
-        { label: 'NET SPECIFICATION', key: 'net_spec' , width: '230px'},
+        { label: 'NET SPECIFICATION', key: 'net_spec' , width: '288px'},
         { label: 'Piece Count', key: 'piece_count', width: '70px', isSum: true },
         { label: 'Ini.Weight(KG)', key: 'initial_weight', width: '90px', isSum: true },
         { label: 'Proc.Weight(KG)', key: 'processed_weight', width: '95px', isSum: true },
-        { label: 'Note', key: 'note' , width: '250px'}
+        { label: 'Note', key: 'note' , width: '188px'}
     ];
     var procCols = [
         { label: 'CUSTOMER', key: 'customer', width: '200px' },
-        { label: 'NET SPECIFICATION', key: 'net_spec' , width: '230px'},
+        { label: 'NET SPECIFICATION', key: 'net_spec' , width: '288px'},
         { label: 'P.COUNT', key: 'piece_count', width: '60px', isSum: true },
         { label: 'WEIGHT(KG)', key: 'weight_sum', width: '60px', isSum: true },
-        { label: 'NOTE', key: 'note', width: '250px' }
+        { label: 'NOTE', key: 'note', width: '188px' }
     ];
 
     const date = document.getElementById('sales_entry_date').value;	
