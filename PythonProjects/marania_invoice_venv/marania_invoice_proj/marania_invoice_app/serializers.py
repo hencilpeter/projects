@@ -83,6 +83,7 @@ MODEL_REGISTRY = {
     "EwayBill": EwayBill,
     "EwayBillLog": EwayBillLog,
     "BackupState": BackupState,
+    "BackupSettings": BackupSettings,
 }
 
 UNIQUE_KEY_MODEL = {
@@ -132,6 +133,7 @@ UNIQUE_KEY_MODEL = {
     "EwayBill": "",
     "EwayBillLog": "",
     "BackupState": "",
+    "BackupSettings": "",
 }
 
 # Import order for Backup Import All - respects FK dependencies
@@ -215,6 +217,7 @@ IMPORT_ORDER = [
     # Level 16: Audit log (depends on auth.User - imported last)
     "AuditLog",
     "BackupState",
+    "BackupSettings",
 ]
 
 def fk_lookup_field(fk):

@@ -111,6 +111,7 @@ path('export-all/', views.backup_export_all, name='backup_export_all'),
 path('clean-all/', views.backup_clean_all, name='backup_clean_all'),
 path('compact-database/', views.compact_database, name='compact_database'),
 path('backup-now/', views.backup_now, name='backup_now'),
+path('backup-settings/', views.backup_settings, name='backup_settings'),
 path('sync/', views.backup_sync, name='backup_sync'),
 
 # log out 

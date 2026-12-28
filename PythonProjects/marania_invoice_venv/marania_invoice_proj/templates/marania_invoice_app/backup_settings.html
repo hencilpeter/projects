@@ -1,0 +1,96 @@
+{% extends "partials/base.html" %}
+{% block title %}Backup Settings{% endblock %}
+{% block main %}
+<main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+  <div class="container mt-4" style="max-width:900px;">
+    <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+      <h2 class="h4 mb-0">Backup Settings</h2>
+      <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary btn-sm">← Dashboard</a>
+    </div>
+
+    <form method="post" action="{% url 'backup_settings' %}">
+      {% csrf_token %}
+
+      <div class="card shadow-sm mb-3">
+        <div class="card-header py-2"><strong>Backup Location</strong></div>
+        <div class="card-body">
+          <label class="form-label" for="backup_location">Backup Folder</label>
+          <input type="text" name="backup_location" id="backup_location" class="form-control"
+                 value="{{ backup_cfg.backup_location }}" required
+                 placeholder="{{ default_location }}">
+          <div class="form-text">
+            Absolute path, or a path relative to the project folder (default: <code>{{ default_location }}</code>).
+            {% if resolved_location %}<br>Resolved location: <code>{{ resolved_location }}</code>{% endif %}
+          </div>
+        </div>
+      </div>
+
+      <div class="card shadow-sm mb-3">
+        <div class="card-header py-2"><strong>Backup File Name Formats</strong></div>
+        <div class="card-body">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label" for="json_filename_format">JSON Backup File Name Format</label>
+              <input type="text" name="json_filename_format" id="json_filename_format" class="form-control"
+                     value="{{ backup_cfg.json_filename_format }}" required>
+              <div class="form-text">
+                Preview: <code>{{ json_preview }}</code>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="csv_filename_format">CSV Backup File Name Format</label>
+              <input type="text" name="csv_filename_format" id="csv_filename_format" class="form-control"
+                     value="{{ backup_cfg.csv_filename_format }}" required>
+              <div class="form-text">
+                Preview: <code>{{ csv_preview }}</code>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="timestamp_format">Timestamp Format</label>
+              <input type="text" name="timestamp_format" id="timestamp_format" class="form-control"
+                     value="{{ backup_cfg.timestamp_format }}" required>
+              <div class="form-text">
+                Python <code>strftime</code> format, default <code>{{ default_timestamp_format }}</code>.
+              </div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Available Tokens</label>
+              <div class="small text-muted">
+                <code>{timestamp}</code> — formatted timestamp<br>
+                <code>{date}</code> — date (YYYYMMDD)<br>
+                <code>{time}</code> — time (HHMMSS)<br>
+                <code>{format}</code> — json / csv<br>
+                <code>{type}</code> — manual / auto / logout / clean_all
+              </div>
+              <div class="form-text">Do not include folder separators. <code>.zip</code> is added automatically.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card shadow-sm mb-3">
+        <div class="card-header py-2"><strong>Automatic Backup Behaviour</strong></div>
+        <div class="card-body">
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" name="auto_backup_enabled" value="1"
+                   id="auto_backup_enabled" {% if backup_cfg.auto_backup_enabled %}checked{% endif %}>
+            <label class="form-check-label" for="auto_backup_enabled">
+              Enable daily automatic backup when pending changes exist
+            </label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="logout_prompt_enabled" value="1"
+                   id="logout_prompt_enabled" {% if backup_cfg.logout_prompt_enabled %}checked{% endif %}>
+            <label class="form-check-label" for="logout_prompt_enabled">
+              Prompt user to back up pending changes before logout
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-primary">Save Backup Settings</button>
+      <a href="{% url 'dashboard' %}" class="btn btn-secondary ms-2">Cancel</a>
+    </form>
+  </div>
+</main>
+{% endblock %}

@@ -378,8 +378,16 @@
                 <span class="small text-muted">
                     pending change{{ pending_backup_changes|pluralize }} since last backup
                     &middot; Last backup:
-                    {% if last_backup_at %}{{ last_backup_at|date:"Y-m-d H:i" }}{% else %}Never{% endif %}
-                    {% if last_backup_filename %}<span class="d-inline-block text-truncate align-bottom" style="max-width:420px;" title="{{ last_backup_filename }}">&mdash; {{ last_backup_filename }}</span>{% endif %}
+                    {% if last_backup_at %}
+                        <strong class="text-dark">{{ last_backup_at|date:"Y-m-d H:i" }}</strong>
+                        <span class="badge rounded-pill ms-1 {% if days_since_last_backup == 0 %}bg-success{% elif days_since_last_backup <= 3 %}bg-info text-dark{% elif days_since_last_backup <= 7 %}bg-warning text-dark{% else %}bg-danger{% endif %}" title="Days since last successful backup">
+                            {{ days_since_last_backup }} day{{ days_since_last_backup|pluralize }} ago
+                        </span>
+                        {% if last_backup_filename %}<span class="d-inline-block text-truncate align-bottom" style="max-width:360px;" title="{{ last_backup_filename }}">&mdash; {{ last_backup_filename }}</span>{% endif %}
+                    {% else %}
+                        <strong class="text-muted">Never</strong>
+                        <span class="badge rounded-pill bg-secondary ms-1">No backup yet</span>
+                    {% endif %}
                 </span>
             </div>
             <form method="post" action="{% url 'backup_now' %}" class="ms-auto">

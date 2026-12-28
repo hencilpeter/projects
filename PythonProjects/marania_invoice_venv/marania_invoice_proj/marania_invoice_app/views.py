@@ -590,16 +590,24 @@ def dashboard(request):
 
     # -------- AUTOMATIC BACKUP STATUS --------
     from .auto_backup import get_backup_state
+    from django.utils import timezone
     backup_state = get_backup_state()
     pending_backup_changes = backup_state.pending_changes
     last_backup_at = backup_state.last_backup_at
     last_backup_filename = backup_state.last_backup_filename
+    days_since_last_backup = None
+    if last_backup_at:
+        try:
+            days_since_last_backup = max(0, (timezone.now() - last_backup_at).days)
+        except Exception:
+            days_since_last_backup = 0
 
     # -------- CONTEXT FOR TEMPLATE --------
     context = {
         "pending_backup_changes": pending_backup_changes,
         "last_backup_at": last_backup_at,
         "last_backup_filename": last_backup_filename,
+        "days_since_last_backup": days_since_last_backup,
         "total_customers": total_customers,
         "total_products": total_products,
         "total_price_catalogs": total_price_catalogs,
@@ -2400,31 +2408,49 @@ def backup_import_all(request):
     return render(request, 'marania_invoice_app/backup_import_all.html')
 
 
-def _build_full_backup_zip(export_format='json'):
-    """Create a full JSON/CSV ZIP backup of all app models in MEDIA_ROOT.
+def _build_full_backup_zip(export_format='json', backup_type=''):
+    """Create a full JSON/CSV ZIP backup of all app models.
 
-    Returns (zip_filename, zip_path). Raises on any failure and removes any
-    partial archive so callers can safely abort destructive actions.
+    Uses the configurable backup location and filename formats from
+    BackupSettings. Returns (zip_filename, zip_path). Raises on any failure and
+    removes any partial archive so callers can safely abort destructive actions.
     """
     export_format = (export_format or 'json').lower()
     if export_format not in ('json', 'csv'):
         export_format = 'json'
 
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    base_name = f"marania_backup_{export_format}_{timestamp}"
+    from .auto_backup import (
+        get_backup_settings,
+        render_backup_filename,
+        resolve_backup_location,
+    )
+
+    backup_cfg = get_backup_settings()
+    backup_root = resolve_backup_location(backup_cfg)
+    fmt_template = (
+        backup_cfg.json_filename_format
+        if export_format == 'json'
+        else backup_cfg.csv_filename_format
+    )
+    base_name = render_backup_filename(
+        fmt_template,
+        export_format,
+        backup_cfg.timestamp_format,
+        backup_type=backup_type or '',
+    )
     backup_folder_name = base_name
     suffix = 1
     while (
-        os.path.exists(os.path.join(settings.MEDIA_ROOT, backup_folder_name))
-        or os.path.exists(os.path.join(settings.MEDIA_ROOT, backup_folder_name + ".zip"))
+        os.path.exists(os.path.join(backup_root, backup_folder_name))
+        or os.path.exists(os.path.join(backup_root, backup_folder_name + ".zip"))
     ):
         suffix += 1
         backup_folder_name = f"{base_name}_{suffix}"
 
-    os.makedirs(settings.MEDIA_ROOT, exist_ok=True)
-    backup_folder_path = os.path.join(settings.MEDIA_ROOT, backup_folder_name)
+    os.makedirs(backup_root, exist_ok=True)
+    backup_folder_path = os.path.join(backup_root, backup_folder_name)
     zip_filename = f"{backup_folder_name}.zip"
-    zip_path = os.path.join(settings.MEDIA_ROOT, zip_filename)
+    zip_path = os.path.join(backup_root, zip_filename)
     os.makedirs(backup_folder_path, exist_ok=True)
 
     try:
@@ -2541,7 +2567,7 @@ def backup_export_all(request):
         return render(request, 'marania_invoice_app/backup_export_all.html')
 
     export_format = export_format.lower()
-    zip_filename, zip_path = _build_full_backup_zip(export_format)
+    zip_filename, zip_path = _build_full_backup_zip(export_format, backup_type='export')
 
     # Serve ZIP as download
     with open(zip_path, "rb") as f:
@@ -2614,7 +2640,7 @@ def backup_clean_all(request):
         backup_files = []
         try:
             for _fmt in ("json", "csv"):
-                _backup_filename, _backup_path = _build_full_backup_zip(_fmt)
+                _backup_filename, _backup_path = _build_full_backup_zip(_fmt, backup_type="clean_all")
                 backup_files.append((_backup_filename, _backup_path))
             for _backup_filename, _backup_path in backup_files:
                 if not os.path.exists(_backup_path) or os.path.getsize(_backup_path) <= 0:
@@ -2659,6 +2685,7 @@ def backup_clean_all(request):
             "CompanySettings",
             "EwayBillConfig",
             "BackupState",
+            "BackupSettings",
         }
 
         deleted_counts = {}
@@ -2764,6 +2791,100 @@ def backup_now(request):
         except Exception as exc:
             messages.error(request, f"Backup failed: {exc}. Pending changes were kept.")
     return redirect("dashboard")
+
+
+@login_required
+def backup_settings(request):
+    """Configure backup location, filename formats, and auto-backup behavior."""
+    from .auth_views import _admin_required
+    if not _admin_required(request.user):
+        return HttpResponseForbidden("You do not have permission to access this area.")
+
+    from .auto_backup import (
+        DEFAULT_BACKUP_LOCATION,
+        DEFAULT_CSV_FILENAME_FORMAT,
+        DEFAULT_JSON_FILENAME_FORMAT,
+        DEFAULT_TIMESTAMP_FORMAT,
+        get_backup_settings,
+        render_backup_filename,
+        resolve_backup_location,
+        validate_filename_format,
+    )
+
+    cfg = get_backup_settings()
+
+    if request.method == "POST":
+        backup_location = (request.POST.get("backup_location") or "").strip() or DEFAULT_BACKUP_LOCATION
+        json_fmt = (request.POST.get("json_filename_format") or "").strip()
+        csv_fmt = (request.POST.get("csv_filename_format") or "").strip()
+        ts_fmt = (request.POST.get("timestamp_format") or "").strip() or DEFAULT_TIMESTAMP_FORMAT
+        auto_enabled = request.POST.get("auto_backup_enabled") == "1"
+        logout_enabled = request.POST.get("logout_prompt_enabled") == "1"
+
+        errors = []
+        loc_path = backup_location if os.path.isabs(backup_location) else os.path.join(settings.BASE_DIR, backup_location)
+        loc_path = os.path.abspath(loc_path)
+        try:
+            if os.path.exists(loc_path) and not os.path.isdir(loc_path):
+                errors.append("Backup location exists but is not a folder.")
+            else:
+                os.makedirs(loc_path, exist_ok=True)
+                if not os.access(loc_path, os.W_OK):
+                    errors.append("Backup location is not writable.")
+        except Exception as exc:
+            errors.append(f"Backup location could not be created or accessed: {exc}")
+
+        _, err_json = validate_filename_format(json_fmt, "json", ts_fmt)
+        if err_json:
+            errors.append(err_json)
+        _, err_csv = validate_filename_format(csv_fmt, "csv", ts_fmt)
+        if err_csv:
+            errors.append(err_csv)
+
+        if errors:
+            messages.error(request, " ".join(errors))
+            # Keep entered values visible in the form
+            cfg.backup_location = backup_location
+            cfg.json_filename_format = json_fmt
+            cfg.csv_filename_format = csv_fmt
+            cfg.timestamp_format = ts_fmt
+            cfg.auto_backup_enabled = auto_enabled
+            cfg.logout_prompt_enabled = logout_enabled
+        else:
+            cfg.backup_location = backup_location
+            cfg.json_filename_format = json_fmt
+            cfg.csv_filename_format = csv_fmt
+            cfg.timestamp_format = ts_fmt
+            cfg.auto_backup_enabled = auto_enabled
+            cfg.logout_prompt_enabled = logout_enabled
+            cfg.updated_by = request.user.get_username() if request.user.is_authenticated else ""
+            cfg.save()
+            messages.success(request, "Backup settings saved successfully.")
+            return redirect("backup_settings")
+
+    try:
+        resolved_location = resolve_backup_location(cfg)
+    except Exception:
+        resolved_location = ""
+    try:
+        json_preview = render_backup_filename(cfg.json_filename_format, "json", cfg.timestamp_format) + ".zip"
+    except Exception:
+        json_preview = ""
+    try:
+        csv_preview = render_backup_filename(cfg.csv_filename_format, "csv", cfg.timestamp_format) + ".zip"
+    except Exception:
+        csv_preview = ""
+
+    return render(request, "marania_invoice_app/backup_settings.html", {
+        "backup_cfg": cfg,
+        "resolved_location": resolved_location,
+        "json_preview": json_preview,
+        "csv_preview": csv_preview,
+        "default_location": DEFAULT_BACKUP_LOCATION,
+        "default_json_format": DEFAULT_JSON_FILENAME_FORMAT,
+        "default_csv_format": DEFAULT_CSV_FILENAME_FORMAT,
+        "default_timestamp_format": DEFAULT_TIMESTAMP_FORMAT,
+    })
 
 
 @login_required

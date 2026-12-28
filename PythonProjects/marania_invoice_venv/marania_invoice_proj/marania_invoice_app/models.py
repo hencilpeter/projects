@@ -1573,3 +1573,36 @@ class BackupState(models.Model):
 
     def __str__(self):
         return f"BackupState (pending={self.pending_changes})"
+
+
+class BackupSettings(models.Model):
+    """Configurable destination and filename formats for backups."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    backup_location = models.CharField(
+        max_length=500,
+        default="uploads",
+        help_text="Absolute folder path, or a path relative to the project folder (e.g. uploads).",
+    )
+    json_filename_format = models.CharField(
+        max_length=200,
+        default="marania_backup_json_{timestamp}",
+        help_text="Tokens: {timestamp}, {date}, {time}, {format}, {type}",
+    )
+    csv_filename_format = models.CharField(
+        max_length=200,
+        default="marania_backup_csv_{timestamp}",
+        help_text="Tokens: {timestamp}, {date}, {time}, {format}, {type}",
+    )
+    timestamp_format = models.CharField(
+        max_length=100,
+        default="%Y%m%d_%H%M%S",
+        help_text="Python strftime format used for {timestamp}.",
+    )
+    auto_backup_enabled = models.BooleanField(default=True)
+    logout_prompt_enabled = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.CharField(max_length=150, blank=True, null=True)
+
+    def __str__(self):
+        return f"BackupSettings ({self.backup_location})"

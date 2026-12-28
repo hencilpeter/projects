@@ -150,7 +150,7 @@ def _perform_logout(request):
 
 
 def logout_view(request):
-    from .auto_backup import get_backup_state, create_full_backup
+    from .auto_backup import get_backup_state, get_backup_settings, create_full_backup
 
     if not request.user.is_authenticated:
         return _perform_logout(request)
@@ -181,7 +181,11 @@ def logout_view(request):
         return redirect(reverse("logout"))
 
     state = get_backup_state()
-    if state.pending_changes > 0:
+    try:
+        prompt_enabled = get_backup_settings().logout_prompt_enabled
+    except Exception:
+        prompt_enabled = True
+    if prompt_enabled and state.pending_changes > 0:
         return render(request, "marania_invoice_app/logout_backup_prompt.html", {
             "pending_changes": state.pending_changes,
             "last_backup_at": state.last_backup_at,
