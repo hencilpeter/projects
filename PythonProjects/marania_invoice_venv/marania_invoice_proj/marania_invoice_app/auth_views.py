@@ -3,6 +3,7 @@
 import json
 from datetime import datetime
 
+from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
@@ -140,12 +141,53 @@ def login_view(request):
     })
 
 
-def logout_view(request):
+def _perform_logout(request):
     if request.user.is_authenticated:
         _log(request.user, "LOGOUT", "User", request.user.username,
              request.user.username, f"Logout for '{request.user.username}'.")
     logout(request)
     return redirect(reverse("login"))
+
+
+def logout_view(request):
+    from .auto_backup import get_backup_state, create_full_backup
+
+    if not request.user.is_authenticated:
+        return _perform_logout(request)
+
+    if request.method == "POST":
+        action = (request.POST.get("action") or "").strip()
+        if action == "cancel":
+            return redirect(reverse("dashboard"))
+        if action == "backup_logout":
+            state = get_backup_state()
+            if state.pending_changes > 0:
+                try:
+                    create_full_backup(user=request.user, backup_type="logout")
+                except Exception as exc:
+                    messages.error(
+                        request,
+                        f"Backup failed: {exc}. You are still logged in; pending changes were kept.",
+                    )
+                    state.refresh_from_db()
+                    return render(request, "marania_invoice_app/logout_backup_prompt.html", {
+                        "pending_changes": state.pending_changes,
+                        "last_backup_at": state.last_backup_at,
+                        "last_backup_filename": state.last_backup_filename,
+                    })
+            return _perform_logout(request)
+        if action == "skip_logout":
+            return _perform_logout(request)
+        return redirect(reverse("logout"))
+
+    state = get_backup_state()
+    if state.pending_changes > 0:
+        return render(request, "marania_invoice_app/logout_backup_prompt.html", {
+            "pending_changes": state.pending_changes,
+            "last_backup_at": state.last_backup_at,
+            "last_backup_filename": state.last_backup_filename,
+        })
+    return _perform_logout(request)
 
 
 # ---------------------------------------------------------------------------

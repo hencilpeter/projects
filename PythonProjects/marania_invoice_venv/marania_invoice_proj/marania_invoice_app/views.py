@@ -588,8 +588,18 @@ def dashboard(request):
     sales_rev_months = [d["month"].strftime("%b %Y") for d in sales_rev_data]
     sales_rev_values = [d["total_revenue"] for d in sales_rev_data]
 
+    # -------- AUTOMATIC BACKUP STATUS --------
+    from .auto_backup import get_backup_state
+    backup_state = get_backup_state()
+    pending_backup_changes = backup_state.pending_changes
+    last_backup_at = backup_state.last_backup_at
+    last_backup_filename = backup_state.last_backup_filename
+
     # -------- CONTEXT FOR TEMPLATE --------
     context = {
+        "pending_backup_changes": pending_backup_changes,
+        "last_backup_at": last_backup_at,
+        "last_backup_filename": last_backup_filename,
         "total_customers": total_customers,
         "total_products": total_products,
         "total_price_catalogs": total_price_catalogs,
@@ -2624,6 +2634,22 @@ def backup_clean_all(request):
             return redirect("backup_clean_all")
         backup_filenames = [fn for fn, _path in backup_files]
 
+        # Record this successful pre-clean backup in the backup state.
+        try:
+            from django.utils import timezone as _tz
+            from .models import BackupState as _BackupState
+
+            _BackupState.objects.get_or_create(pk=1)
+            _BackupState.objects.filter(pk=1).update(
+                pending_changes=0,
+                last_backup_at=_tz.now(),
+                last_backup_filename=", ".join(backup_filenames),
+                last_backup_by=request.user.get_username() if request.user.is_authenticated else "",
+                last_backup_type="clean_all",
+            )
+        except Exception:
+            pass
+
         # Preserve system/user configuration required for the application to
         # remain usable after cleaning business data.
         protected_models = {
@@ -2632,6 +2658,7 @@ def backup_clean_all(request):
             "UserProfile",
             "CompanySettings",
             "EwayBillConfig",
+            "BackupState",
         }
 
         deleted_counts = {}
@@ -2719,6 +2746,24 @@ def compact_database(request):
         "compacted": compacted,
         "error_message": error_message,
     })
+
+
+@login_required
+def backup_now(request):
+    """Manual Backup Now button from the dashboard."""
+    if request.method == "POST":
+        from .auto_backup import create_full_backup
+
+        try:
+            filenames = create_full_backup(user=request.user, backup_type="manual")
+            messages.success(
+                request,
+                f"Backup completed successfully: {', '.join(filenames)}. "
+                "Pending changes reset to 0.",
+            )
+        except Exception as exc:
+            messages.error(request, f"Backup failed: {exc}. Pending changes were kept.")
+    return redirect("dashboard")
 
 
 @login_required

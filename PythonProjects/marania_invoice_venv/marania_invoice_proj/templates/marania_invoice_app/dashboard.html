@@ -370,6 +370,27 @@
     </div>
 
     <!-- STAT CARDS ROW -->
+    <div class="card shadow-sm border-primary mb-3 anim-in" id="backup-status-card">
+        <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 px-3">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span class="small text-muted text-uppercase fw-semibold" style="letter-spacing:.05em;">Pending Backup Changes</span>
+                <span class="fs-5 fw-bold text-primary lh-1" id="pending-backup-count">{{ pending_backup_changes }}</span>
+                <span class="small text-muted">
+                    pending change{{ pending_backup_changes|pluralize }} since last backup
+                    &middot; Last backup:
+                    {% if last_backup_at %}{{ last_backup_at|date:"Y-m-d H:i" }}{% else %}Never{% endif %}
+                    {% if last_backup_filename %}<span class="d-inline-block text-truncate align-bottom" style="max-width:420px;" title="{{ last_backup_filename }}">&mdash; {{ last_backup_filename }}</span>{% endif %}
+                </span>
+            </div>
+            <form method="post" action="{% url 'backup_now' %}" class="ms-auto">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-primary btn-sm py-1 px-2">
+                    <i class="bi bi-cloud-arrow-up me-1"></i>Backup Now
+                </button>
+            </form>
+        </div>
+    </div>
+
     <div class="row g-3 mb-4">
         <div class="col-xl-2 col-lg-3 col-md-4 col-6 anim-in anim-d1">
             <div class="stat-card accent-blue">

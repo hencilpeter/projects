@@ -59,7 +59,33 @@ class ModuleAccessMiddleware:
                 return self._denied(request)
             # Anonymous -> send to login.
             return redirect("login")
+        self._maybe_run_daily_backup(request)
         return self.get_response(request)
+
+    def _maybe_run_daily_backup(self, request):
+        try:
+            user = getattr(request, "user", None)
+            if not user or not user.is_authenticated:
+                return
+            path = request.path.rstrip("/")
+            skip_suffixes = (
+                "/logout",
+                "/backup-now",
+                "/clean-all",
+                "/export-all",
+                "/import-all",
+                "/compact-database",
+            )
+            if any(path.endswith(sfx) for sfx in skip_suffixes):
+                return
+            if path.startswith("/static") or path.startswith("/uploads"):
+                return
+            from .auto_backup import maybe_run_daily_backup
+
+            maybe_run_daily_backup(request)
+        except Exception:
+            # Automatic backup must never block page access.
+            pass
 
     def _access_allowed(self, request):
         from .modules import module_for_path

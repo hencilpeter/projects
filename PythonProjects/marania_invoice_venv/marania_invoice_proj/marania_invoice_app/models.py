@@ -1557,3 +1557,19 @@ class PartyTransportationDetail(models.Model):
 
     def __str__(self):
         return f"{self.party_id} - {self.transportation_detail} - default={self.is_default_transport}"
+
+
+class BackupState(models.Model):
+    """Tracks pending data changes and backup metadata for automatic backups."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    pending_changes = models.PositiveBigIntegerField(default=0)
+    last_backup_at = models.DateTimeField(null=True, blank=True)
+    last_backup_filename = models.CharField(max_length=500, blank=True, null=True)
+    last_backup_by = models.CharField(max_length=150, blank=True, null=True)
+    last_backup_type = models.CharField(max_length=20, default="manual")
+    last_auto_backup_date = models.DateField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"BackupState (pending={self.pending_changes})"
