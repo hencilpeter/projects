@@ -2408,6 +2408,40 @@ def backup_import_all(request):
     return render(request, 'marania_invoice_app/backup_import_all.html')
 
 
+def _serialize_model_rows_for_backup(model):
+    """Return (rows, fields, m2m_fields) in the portable backup format."""
+    fk_fields = {}
+    for field in model._meta.fields:
+        if isinstance(field, ForeignKey) and field.remote_field:
+            fk_fields[field.name] = (field.remote_field.model, fk_lookup_field(field))
+    m2m_fields = list(model._meta.many_to_many)
+    fields = [f.name for f in model._meta.fields]
+    rows = []
+    for obj in model.objects.all():
+        row = {}
+        for f_name in fields:
+            if f_name in fk_fields:
+                raw_value = getattr(obj, f_name + '_id', None)
+                if raw_value is None:
+                    row[f_name] = None
+                    continue
+                rel_model, rel_field_name = fk_fields[f_name]
+                try:
+                    if rel_field_name == rel_model._meta.pk.name:
+                        row[f_name] = raw_value
+                    else:
+                        related_obj = rel_model.objects.get(pk=raw_value)
+                        row[f_name] = getattr(related_obj, rel_field_name, raw_value)
+                except Exception:
+                    row[f_name] = raw_value
+            else:
+                row[f_name] = getattr(obj, f_name)
+        for m2m in m2m_fields:
+            row[m2m.name] = m2m_export_values(obj, m2m)
+        rows.append(row)
+    return rows, fields, m2m_fields
+
+
 def _build_full_backup_zip(export_format='json', backup_type=''):
     """Create a full JSON/CSV ZIP backup of all app models.
 
@@ -2459,40 +2493,7 @@ def _build_full_backup_zip(export_format='json', backup_type=''):
             model_name = model.__name__
             filename = f"{model_name}.{export_format}"
             file_path = os.path.join(backup_folder_path, filename)
-
-            # Get FK field mappings for export (same lookup rule as importer)
-            fk_fields = {}
-            for field in model._meta.fields:
-                if isinstance(field, ForeignKey) and field.remote_field:
-                    fk_fields[field.name] = (field.remote_field.model, fk_lookup_field(field))
-
-            m2m_fields = list(model._meta.many_to_many)
-            fields = [f.name for f in model._meta.fields]
-
-            rows = []
-            for obj in model.objects.all():
-                row = {}
-                for f_name in fields:
-                    if f_name in fk_fields:
-                        raw_value = getattr(obj, f_name + '_id', None)
-                        if raw_value is None:
-                            row[f_name] = None
-                            continue
-                        rel_model, rel_field_name = fk_fields[f_name]
-                        try:
-                            if rel_field_name == rel_model._meta.pk.name:
-                                row[f_name] = raw_value
-                            else:
-                                related_obj = rel_model.objects.get(pk=raw_value)
-                                row[f_name] = getattr(related_obj, rel_field_name, raw_value)
-                        except Exception:
-                            row[f_name] = raw_value
-                    else:
-                        row[f_name] = getattr(obj, f_name)
-                # Export ManyToMany values (list of related PK values)
-                for m2m in m2m_fields:
-                    row[m2m.name] = m2m_export_values(obj, m2m)
-                rows.append(row)
+            rows, fields, m2m_fields = _serialize_model_rows_for_backup(model)
 
             if export_format == "json":
                 with open(file_path, "w", encoding="utf-8") as f:
@@ -2887,14 +2888,321 @@ def backup_settings(request):
     })
 
 
+def _get_latest_backup_info():
+    """Find the newest valid backup ZIP in the configured backup location."""
+    from .auto_backup import get_backup_settings, resolve_backup_location
+
+    cfg = get_backup_settings()
+    backup_root = resolve_backup_location(cfg)
+    entries = []
+    if os.path.isdir(backup_root):
+        for filename in os.listdir(backup_root):
+            if not filename.lower().endswith(".zip"):
+                continue
+            path = os.path.join(backup_root, filename)
+            if not os.path.isfile(path):
+                continue
+            try:
+                with ZipFile(path, "r") as zf:
+                    names = zf.namelist()
+                if any(n.endswith(".json") for n in names):
+                    fmt = "json"
+                elif any(n.endswith(".csv") for n in names):
+                    fmt = "csv"
+                else:
+                    continue
+                mtime_ts = os.path.getmtime(path)
+                entries.append({
+                    "filename": filename,
+                    "path": path,
+                    "format": fmt,
+                    "mtime_ts": mtime_ts,
+                    "mtime_display": datetime.fromtimestamp(mtime_ts).strftime("%Y-%m-%d %H:%M:%S"),
+                })
+            except Exception:
+                continue
+    if not entries:
+        return None, []
+    entries.sort(key=lambda e: e["mtime_ts"], reverse=True)
+    newest = entries[0]
+    primary = newest
+    # Prefer the lossless JSON file when it belongs to the same backup pair.
+    if newest["format"] != "json":
+        for entry in entries:
+            if entry["format"] == "json" and abs(entry["mtime_ts"] - newest["mtime_ts"]) <= 5:
+                primary = entry
+                break
+    return primary, entries
+
+
+def _get_sync_status():
+    """Detect which of the three sync scenarios applies."""
+    from .auto_backup import get_backup_state
+
+    state = get_backup_state()
+    primary, all_backups = _get_latest_backup_info()
+    app_changed = bool(state.pending_changes and state.pending_changes > 0)
+    backup_newer = False
+    if primary:
+        if state.last_backup_at is None:
+            backup_newer = True
+        else:
+            try:
+                backup_newer = primary["mtime_ts"] > state.last_backup_at.timestamp() + 1.0
+            except Exception:
+                backup_newer = True
+
+    if not primary:
+        scenario = 1
+        scenario_key = "app_newer"
+    elif app_changed and backup_newer:
+        scenario = 3
+        scenario_key = "conflict"
+    elif app_changed:
+        scenario = 1
+        scenario_key = "app_newer"
+    elif backup_newer:
+        scenario = 2
+        scenario_key = "backup_newer"
+    else:
+        scenario = 0
+        scenario_key = "in_sync"
+
+    return {
+        "state": state,
+        "pending_changes": state.pending_changes,
+        "last_backup_at": state.last_backup_at,
+        "last_backup_filename": state.last_backup_filename,
+        "pending": app_changed,
+        "backup_newer": backup_newer,
+        "latest_backup": primary,
+        "all_backups_count": len(all_backups),
+        "scenario": scenario,
+        "scenario_key": scenario_key,
+    }
+
+
+def _norm_compare_value(value):
+    if value is None:
+        return ""
+    if isinstance(value, (list, dict)):
+        return json.dumps(value, sort_keys=True, default=str)
+    if isinstance(value, bool):
+        return "True" if value else "False"
+    return str(value).replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _compare_current_app_to_backup(zip_path):
+    """Compare current application rows against a backup ZIP without modifying either."""
+    skip_models = {"BackupState", "BackupSettings"}
+    results = []
+    with ZipFile(zip_path, "r") as zf:
+        names_by_model = {}
+        for name in zf.namelist():
+            base, ext = os.path.splitext(name)
+            if ext.lower() in (".json", ".csv"):
+                names_by_model[base] = (name, ext.lower())
+
+        for model in apps.get_app_config("marania_invoice_app").get_models():
+            model_name = model.__name__
+            if model_name in skip_models or model_name not in names_by_model:
+                continue
+            entry_name, ext = names_by_model[model_name]
+            raw = zf.read(entry_name).decode("utf-8", errors="replace")
+            try:
+                if ext == ".json":
+                    backup_rows = json.loads(raw)
+                else:
+                    backup_rows = list(csv.DictReader(io.StringIO(raw)))
+            except Exception:
+                continue
+            if not isinstance(backup_rows, list):
+                continue
+            try:
+                current_rows, _fields, _m2m = _serialize_model_rows_for_backup(model)
+            except Exception:
+                continue
+            pk_name = model._meta.pk.name
+            backup_map = {_norm_compare_value(r.get(pk_name)): r for r in backup_rows if isinstance(r, dict)}
+            current_map = {_norm_compare_value(r.get(pk_name)): r for r in current_rows}
+
+            added_keys = [k for k in current_map if k not in backup_map]
+            deleted_keys = [k for k in backup_map if k not in current_map]
+            modified_keys = []
+            ignore_fields = {"created_at", "updated_at"}
+            for key in set(current_map) & set(backup_map):
+                c_row = current_map[key]
+                b_row = backup_map[key]
+                all_fields = set(c_row.keys()) | set(b_row.keys())
+                changed = False
+                for field_name in all_fields:
+                    if field_name in ignore_fields:
+                        continue
+                    if _norm_compare_value(c_row.get(field_name)) != _norm_compare_value(b_row.get(field_name)):
+                        changed = True
+                        break
+                if changed:
+                    modified_keys.append(key)
+
+            if added_keys or deleted_keys or modified_keys:
+                samples = []
+                if added_keys:
+                    samples.append("Added: " + ", ".join(str(k) for k in added_keys[:3]))
+                if deleted_keys:
+                    samples.append("Deleted: " + ", ".join(str(k) for k in deleted_keys[:3]))
+                if modified_keys:
+                    samples.append("Changed: " + ", ".join(str(k) for k in modified_keys[:3]))
+                results.append({
+                    "model": model_name,
+                    "app_rows": len(current_rows),
+                    "backup_rows": len(backup_rows),
+                    "added": len(added_keys),
+                    "deleted": len(deleted_keys),
+                    "modified": len(modified_keys),
+                    "samples": "; ".join(samples),
+                })
+    results.sort(key=lambda r: (-(r["added"] + r["deleted"] + r["modified"]), r["model"]))
+    return results
+
+
+def _restore_backup_zip_for_sync(zip_path):
+    """Restore a backup ZIP into the app while preserving backup bookkeeping models."""
+    from .serializers import IMPORT_ORDER
+
+    imported_count = 0
+    errors = []
+    try:
+        with transaction.atomic():
+            with ZipFile(zip_path, "r") as zf:
+                names = zf.namelist()
+                file_map = {}
+                for name in names:
+                    base, ext = os.path.splitext(name)
+                    if ext.lower() in (".json", ".csv"):
+                        file_map[base] = (name, ext.lower())
+
+                for model_name in IMPORT_ORDER:
+                    if model_name in ("BackupState", "BackupSettings"):
+                        continue
+                    if model_name not in file_map:
+                        continue
+                    try:
+                        model = apps.get_model("marania_invoice_app", model_name)
+                    except LookupError:
+                        continue
+                    entry_name, ext = file_map[model_name]
+                    raw = zf.read(entry_name).decode("utf-8", errors="replace")
+                    if ext == ".json":
+                        rows = json.loads(raw)
+                        source_format = "json"
+                    else:
+                        rows = list(csv.DictReader(io.StringIO(raw)))
+                        source_format = "csv"
+                    if not rows:
+                        model.objects.all().delete()
+                    else:
+                        _import_rows_into_model(model, rows, source_format=source_format)
+                    imported_count += 1
+    except Exception as exc:
+        errors.append(str(exc))
+    return imported_count, errors
+
+
 @login_required
 def backup_sync(request):
-    if request.method == "POST":
-        # TODO: implement sync logic (local ↔ cloud)
-        messages.success(request, "Sync completed successfully.")
-        return redirect('dashboard')
+    """Synchronize application data with the latest full backup safely."""
+    from .auth_views import _admin_required
 
-    return render(request, 'marania_invoice_app/backup_sync.html')
+    if not _admin_required(request.user):
+        return HttpResponseForbidden("You do not have permission to access this area.")
+
+    from django.utils import timezone
+    from .auto_backup import create_full_backup
+    from .models import BackupState
+
+    if request.method == "POST":
+        action = (request.POST.get("action") or "").strip()
+
+        if action in ("sync_app_to_backup", "conflict_keep_app"):
+            try:
+                filenames = create_full_backup(user=request.user, backup_type="sync")
+                messages.success(
+                    request,
+                    f"Backup updated from application changes: {', '.join(filenames)}.",
+                )
+            except Exception as exc:
+                messages.error(request, f"Could not update backup: {exc}")
+            return redirect("backup_sync")
+
+        if action in ("sync_backup_to_app", "conflict_use_backup"):
+            if request.POST.get("confirm_restore") != "1":
+                messages.error(request, "Please confirm before restoring the backup to the application.")
+                return redirect("backup_sync")
+            status_info = _get_sync_status()
+            primary = status_info.get("latest_backup")
+            if not primary:
+                messages.error(request, "No valid backup file was found in the backup location.")
+                return redirect("backup_sync")
+
+            try:
+                safety_filenames = create_full_backup(
+                    user=request.user, backup_type="pre_restore"
+                )
+            except Exception as exc:
+                messages.error(
+                    request,
+                    f"Restore aborted because the safety backup of current data failed: {exc}",
+                )
+                return redirect("backup_sync")
+
+            imported_count, errors = _restore_backup_zip_for_sync(primary["path"])
+            if errors:
+                messages.error(
+                    request,
+                    f"Restore failed and was rolled back: {'; '.join(errors[:3])}. "
+                    f"Safety backup: {', '.join(safety_filenames)}.",
+                )
+                return redirect("backup_sync")
+
+            # Take a fresh backup of the restored application state so both sides
+            # remain preserved and the latest backup matches the application.
+            try:
+                restored_filenames = create_full_backup(
+                    user=request.user, backup_type="sync_restored"
+                )
+            except Exception:
+                restored_filenames = []
+                BackupState.objects.get_or_create(pk=1)
+                BackupState.objects.filter(pk=1).update(
+                    pending_changes=0,
+                    last_backup_at=timezone.now(),
+                    last_backup_filename=primary["filename"],
+                    last_backup_by=request.user.get_username() if request.user.is_authenticated else "",
+                    last_backup_type="sync_restore",
+                )
+
+            extra = f" Restored-state backup: {', '.join(restored_filenames)}." if restored_filenames else ""
+            messages.success(
+                request,
+                f"Restored backup {primary['filename']} ({imported_count} models). "
+                f"Safety backup of previous application data: {', '.join(safety_filenames)}.{extra}",
+            )
+            return redirect("backup_sync")
+
+        return redirect("backup_sync")
+
+    sync_status = _get_sync_status()
+    compare_rows = []
+    if sync_status.get("latest_backup"):
+        try:
+            compare_rows = _compare_current_app_to_backup(sync_status["latest_backup"]["path"])
+        except Exception as exc:
+            messages.warning(request, f"Could not compare the latest backup: {exc}")
+
+    return render(request, "marania_invoice_app/backup_sync.html", {
+        "sync_status": sync_status,
+        "compare_rows": compare_rows,
+    })
 
 
 # report functions 

@@ -1,19 +1,177 @@
 {% extends "partials/base.html" %}
+{% block title %}Sync Data{% endblock %}
 {% block main %}
 <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
-<div class="container mt-4">
-  <h4>Sync Data</h4>
-  <p class="text-muted">
-    Synchronize local data with the configured remote source.
-  </p>
+  <div class="container mt-4" style="max-width:1100px;">
+    <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+      <h2 class="h4 mb-0">Sync Data</h2>
+      <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary btn-sm">← Dashboard</a>
+    </div>
 
-  <form method="post">
-    {% csrf_token %}
-    <button class="btn btn-info">
-      Sync Now
-    </button>
-    <a href="{% url 'dashboard' %}" class="btn btn-secondary ms-2">Cancel</a>
-  </form>
-</div>
+    <div class="row g-3 mb-3">
+      <div class="col-md-4">
+        <div class="card shadow-sm h-100">
+          <div class="card-body py-2">
+            <div class="small text-muted text-uppercase">Application Pending Changes</div>
+            <div class="fs-4 fw-bold text-primary">{{ sync_status.pending_changes }}</div>
+            <div class="small text-muted">
+              Last recorded backup:
+              {% if sync_status.last_backup_at %}<strong>{{ sync_status.last_backup_at|date:"Y-m-d H:i:s" }}</strong>{% else %}Never{% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card shadow-sm h-100">
+          <div class="card-body py-2">
+            <div class="small text-muted text-uppercase">Latest Backup File</div>
+            {% if sync_status.latest_backup %}
+              <div class="fw-semibold text-truncate" title="{{ sync_status.latest_backup.filename }}">{{ sync_status.latest_backup.filename }}</div>
+              <div class="small text-muted">
+                {{ sync_status.latest_backup.mtime_display }} &middot; {{ sync_status.latest_backup.format|upper }}
+              </div>
+            {% else %}
+              <div class="fw-semibold text-danger">No backup found</div>
+              <div class="small text-muted">Create a backup from the application.</div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card shadow-sm h-100">
+          <div class="card-body py-2">
+            <div class="small text-muted text-uppercase">Detected Scenario</div>
+            <div class="fw-bold">
+              {% if sync_status.scenario == 1 %}Scenario 1 — Application newer
+              {% elif sync_status.scenario == 2 %}Scenario 2 — Backup newer
+              {% elif sync_status.scenario == 3 %}Scenario 3 — Different changes
+              {% else %}In Sync
+              {% endif %}
+            </div>
+            <div class="small text-muted">Total backup files: {{ sync_status.all_backups_count }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {% if sync_status.scenario == 1 %}
+    <div class="alert alert-info">
+      <strong>Scenario 1: Application has newer changes (or no backup exists).</strong><br>
+      Update the backup with the current application changes. A new timestamped backup file is created;
+      existing backup files are not overwritten.
+    </div>
+    <form method="post" action="{% url 'backup_sync' %}" class="mb-4"
+          onsubmit="return confirm('Create a new full JSON and CSV backup from the current application data?');">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="sync_app_to_backup">
+      <button type="submit" class="btn btn-primary">
+        <i class="bi bi-cloud-arrow-up me-1"></i>Update Backup with Application Changes
+      </button>
+    </form>
+
+    {% elif sync_status.scenario == 2 %}
+    <div class="alert alert-warning">
+      <strong>Scenario 2: Backup has newer changes; application is outdated.</strong><br>
+      Restoring the newer backup will replace current application data. A safety backup of the current
+      application data will be created first, and the newer backup file will remain untouched.
+    </div>
+    <form method="post" action="{% url 'backup_sync' %}" class="mb-4"
+          onsubmit="return confirm('Restore the newer backup into the application? Current application data will be replaced after a safety backup.');">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="sync_backup_to_app">
+      <div class="form-check mb-2">
+        <input class="form-check-input" type="checkbox" name="confirm_restore" value="1" id="confirmRestore2" required>
+        <label class="form-check-label" for="confirmRestore2">
+          I confirm restoring backup <strong>{{ sync_status.latest_backup.filename }}</strong> to the application
+          (a safety backup will be created first).
+        </label>
+      </div>
+      <button type="submit" class="btn btn-warning">
+        <i class="bi bi-arrow-counterclockwise me-1"></i>Restore Backup to Application
+      </button>
+    </form>
+
+    {% elif sync_status.scenario == 3 %}
+    <div class="alert alert-danger">
+      <strong>Scenario 3: Both application and backup have different changes.</strong><br>
+      Compare the changes below and choose how to resolve them. Neither side is overwritten automatically:
+      saving the application creates a new backup file; restoring creates a safety backup of the application
+      and keeps the original backup file intact.
+    </div>
+    <div class="d-flex flex-wrap gap-2 mb-4">
+      <form method="post" action="{% url 'backup_sync' %}"
+            onsubmit="return confirm('Keep the current application version and save it as a new backup? The existing backup file will not be overwritten.');">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="conflict_keep_app">
+        <button type="submit" class="btn btn-primary">
+          <i class="bi bi-cloud-arrow-up me-1"></i>Keep Application Version &amp; Save New Backup
+        </button>
+      </form>
+      <form method="post" action="{% url 'backup_sync' %}"
+            onsubmit="return confirm('Use the backup version and restore it to the application? A safety backup of current application data will be created first.');">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="conflict_use_backup">
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" name="confirm_restore" value="1" id="confirmRestore3" required>
+          <label class="form-check-label" for="confirmRestore3">
+            Confirm restoring backup <strong>{{ sync_status.latest_backup.filename }}</strong> (with safety backup first).
+          </label>
+        </div>
+        <button type="submit" class="btn btn-outline-danger">
+          <i class="bi bi-arrow-counterclockwise me-1"></i>Use Backup Version &amp; Restore
+        </button>
+      </form>
+    </div>
+
+    {% else %}
+    <div class="alert alert-success">
+      <strong>Application and latest backup are in sync.</strong> No changes need to be synchronized.
+    </div>
+    {% endif %}
+
+    <div class="card shadow-sm">
+      <div class="card-header py-2"><strong>Changes Compared with Latest Backup</strong></div>
+      <div class="card-body p-0">
+        {% if compare_rows %}
+        <div class="table-responsive">
+          <table class="table table-sm table-bordered mb-0 align-middle">
+            <thead class="table-light">
+              <tr>
+                <th>Model</th>
+                <th class="text-end">App Rows</th>
+                <th class="text-end">Backup Rows</th>
+                <th class="text-end">Added in App</th>
+                <th class="text-end">Deleted in App</th>
+                <th class="text-end">Modified in App</th>
+                <th>Sample Changes</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in compare_rows %}
+              <tr>
+                <td class="fw-semibold">{{ row.model }}</td>
+                <td class="text-end">{{ row.app_rows }}</td>
+                <td class="text-end">{{ row.backup_rows }}</td>
+                <td class="text-end">{% if row.added %}<span class="badge bg-success">{{ row.added }}</span>{% else %}0{% endif %}</td>
+                <td class="text-end">{% if row.deleted %}<span class="badge bg-danger">{{ row.deleted }}</span>{% else %}0{% endif %}</td>
+                <td class="text-end">{% if row.modified %}<span class="badge bg-warning text-dark">{{ row.modified }}</span>{% else %}0{% endif %}</td>
+                <td class="small text-muted">{{ row.samples }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="p-3 text-muted">
+          {% if sync_status.latest_backup %}
+            No differences found between the application and the latest backup.
+          {% else %}
+            No backup file available to compare.
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
 </main>
 {% endblock %}
