@@ -94,7 +94,7 @@ from .models import (
 # =======================
 # Serializers
 # =======================
-from .serializers import MODEL_REGISTRY, UNIQUE_KEY_MODEL, fk_lookup_field, m2m_export_values
+from .serializers import MODEL_REGISTRY, UNIQUE_KEY_MODEL, fk_lookup_field, m2m_export_values, coerce_json_field_value
 
 # =======================
 # Utilities
@@ -1782,7 +1782,7 @@ def load_material(request, pk):
 
 
 
-def _import_rows_into_model(model, rows):
+def _import_rows_into_model(model, rows, source_format="json"):
     """Import parsed rows (list of dicts) into model preserving IDs, FKs and M2M."""
     from django.utils.dateparse import parse_date, parse_datetime
     fk_fields = {}
@@ -1791,6 +1791,7 @@ def _import_rows_into_model(model, rows):
     decimal_fields = set()
     boolean_fields = set()
     integer_fields = set()
+    json_fields = set()
     timestamp_fields = {"created_at", "updated_at"}
     field_by_name = {f.name: f for f in model._meta.fields}
     m2m_fields = {mf.name: mf for mf in model._meta.many_to_many}
@@ -1798,6 +1799,8 @@ def _import_rows_into_model(model, rows):
     for field in model._meta.fields:
         if isinstance(field, ForeignKey):
             fk_fields[field.name] = field
+        elif isinstance(field, models.JSONField):
+            json_fields.add(field.name)
         elif isinstance(field, models.DateTimeField):
             datetime_fields.add(field.name)
         elif isinstance(field, models.DateField):
@@ -1863,6 +1866,10 @@ def _import_rows_into_model(model, rows):
                     continue
                 if field_obj.has_default():
                     continue
+
+            if key in json_fields:
+                clean[key] = coerce_json_field_value(value, field_obj, source_format)
+                continue
 
             if key in fk_fields:
                 fk = fk_fields[key]
@@ -2006,7 +2013,7 @@ def import_data_no_unique_key(model_name, file_type, file):
         rows = json.load(file)
     else:
         raise ValueError("Unsupported file type")
-    _import_rows_into_model(model, rows)
+    _import_rows_into_model(model, rows, source_format=file_type)
 
 
 @transaction.atomic
@@ -2019,7 +2026,7 @@ def import_data(model_name, file_type, file):
         rows = json.load(file)
     else:
         raise ValueError("Unsupported file type")
-    _import_rows_into_model(model, rows)
+    _import_rows_into_model(model, rows, source_format=file_type)
 
 
 def export_view(request):
@@ -2107,6 +2114,7 @@ def backup_import_all(request):
                 continue
 
             ext = os.path.splitext(file_path)[1].lower()
+            source_format = "csv" if ext == ".csv" else "json"
 
             try:
                 with transaction.atomic():
@@ -2135,6 +2143,7 @@ def backup_import_all(request):
                     decimal_fields = set()
                     boolean_fields = set()
                     integer_fields = set()
+                    json_fields = set()
                     timestamp_fields = {"created_at", "updated_at"}
                     field_by_name = {f.name: f for f in model._meta.fields}
                     m2m_fields = {mf.name: mf for mf in model._meta.many_to_many}
@@ -2142,6 +2151,8 @@ def backup_import_all(request):
                     for field in model._meta.fields:
                         if isinstance(field, ForeignKey):
                             fk_fields[field.name] = field
+                        elif isinstance(field, models.JSONField):
+                            json_fields.add(field.name)
                         elif isinstance(field, models.DateTimeField):
                             datetime_fields.add(field.name)
                         elif isinstance(field, models.DateField):
@@ -2197,6 +2208,10 @@ def backup_import_all(request):
                                     continue
                                 if field_obj.has_default():
                                     continue
+
+                            if key in json_fields:
+                                clean[key] = coerce_json_field_value(value, field_obj, source_format)
+                                continue
 
                             # Timestamp fields (auto_now/auto_now_add) -> restore via update after create
                             if key in timestamp_fields:
@@ -2450,10 +2465,13 @@ def _build_full_backup_zip(export_format='json'):
                 with open(file_path, "w", newline="", encoding="utf-8") as f:
                     writer = csv.writer(f)
                     headers = list(rows[0].keys()) if rows else (fields + [m.name for m in m2m_fields])
+                    json_fields = {f.name for f in model._meta.fields if isinstance(f, models.JSONField)}
                     writer.writerow(headers)
                     for row in rows:
                         writer.writerow([
-                            json.dumps(row[h]) if isinstance(row[h], (list, dict)) else row[h]
+                            json.dumps(row[h]) if (
+                                row[h] is not None and (h in json_fields or isinstance(row[h], (list, dict)))
+                            ) else row[h]
                             for h in headers
                         ])
 

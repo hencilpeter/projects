@@ -1,7 +1,7 @@
 import csv, json,io
 from django.http import HttpResponse
-from django.db import transaction
-from .serializers import MODEL_REGISTRY
+from django.db import transaction, models
+from .serializers import MODEL_REGISTRY, coerce_json_field_value
 from django.db.models import F
 from .config import REPORT_CONFIG
 
@@ -47,11 +47,14 @@ def export_data(model_name, file_type):
         response["Content-Disposition"] = f'attachment; filename="{model_name}.csv"'
         writer = csv.writer(response)
         headers = rows[0].keys() if rows else (fields + [m.name for m in m2m_fields])
+        json_fields = {f.name for f in model._meta.fields if isinstance(f, models.JSONField)}
         writer.writerow(headers)
         for row in rows:
             if isinstance(row, dict):
                 writer.writerow([
-                    json.dumps(row[h]) if isinstance(row[h], (list, dict)) else row[h]
+                    json.dumps(row[h]) if (
+                        row[h] is not None and (h in json_fields or isinstance(row[h], (list, dict)))
+                    ) else row[h]
                     for h in headers
                 ])
         return response
@@ -69,19 +72,35 @@ def export_data(model_name, file_type):
 def import_data(model_name, file, file_type):
     model = MODEL_REGISTRY[model_name]
     fields = [f.name for f in model._meta.fields]
+    field_by_name = {f.name: f for f in model._meta.fields}
 
     if file_type == "csv":
         decoded = file.read().decode("utf-8")
         reader = csv.DictReader(io.StringIO(decoded))
 
         for row in reader:
-            clean = {k: v if v != "" else None for k, v in row.items()}
+            clean = {}
+            for k, v in row.items():
+                key = k.strip() if isinstance(k, str) else k
+                field = field_by_name.get(key)
+                if field is not None and isinstance(field, models.JSONField):
+                    v = coerce_json_field_value(v, field, "csv")
+                elif v == "":
+                    v = None
+                clean[key] = v
             model.objects.update_or_create(**clean)
 
     elif file_type == "json":
         records = json.load(file)
         for record in records:
-            model.objects.update_or_create(**record)
+            clean = {}
+            for k, v in record.items():
+                key = k.strip() if isinstance(k, str) else k
+                field = field_by_name.get(key)
+                if field is not None and isinstance(field, models.JSONField):
+                    v = coerce_json_field_value(v, field, "json")
+                clean[key] = v
+            model.objects.update_or_create(**clean)
 
 
 

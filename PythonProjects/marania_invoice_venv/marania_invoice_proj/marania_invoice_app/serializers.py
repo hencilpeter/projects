@@ -1,4 +1,40 @@
 from .models import *
+import json as _json
+from django.db import models as _django_models
+
+
+def coerce_json_field_value(value, field_obj=None, source_format="json"):
+    """Normalize a JSONField value coming from JSON/CSV backup imports.
+
+    CSV cells arrive as strings (possibly JSON-encoded, and legacy backups may
+    contain double-encoded JSON strings). JSON backups are already typed, but
+    legacy double-encoded strings are also unwrapped here.
+    """
+    field_obj = field_obj or _django_models.JSONField()
+    if isinstance(value, str):
+        if value.strip() == "":
+            if getattr(field_obj, "null", False):
+                return None
+            if getattr(field_obj, "has_default", lambda: False)():
+                return field_obj.get_default()
+            return None
+        if source_format == "csv":
+            try:
+                value = _json.loads(value)
+            except Exception:
+                return value
+        # Unwrap legacy double-encoded JSON strings (up to two levels)
+        for _ in range(2):
+            if not isinstance(value, str):
+                break
+            text = value.strip()
+            if not text or text[0] not in '[{"':
+                break
+            try:
+                value = _json.loads(text)
+            except Exception:
+                break
+    return value
 
 MODEL_REGISTRY = {
     "PartyRole": PartyRole,
