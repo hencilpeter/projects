@@ -201,7 +201,7 @@ def get_parties_dict():
             "address_bill_to": party.address_bill_to,
             "address_ship_to": party.address_ship_to,
             "is_within_state": party.is_within_state,
-            "roles": list(party.roles.values_list('role', flat=True)),
+            "roles": [r.role for r in party.roles.all()],
             "created_at": party.created_at,
             "updated_at": party.updated_at,
         }
@@ -3574,6 +3574,8 @@ def order_entry(request):
     # Ensure order_number is included in the context for templates
     for order in orders:
         order.order_number = order.order_number
+        _order_specs = list(order.specifications.all())
+        order.first_spec = _order_specs[0] if _order_specs else None
     order_keys = [o['order_key'] for o in orders_data]
     specs = list(OrderSpecification.objects.filter(order__order_key__in=order_keys).values(
         'order_id', 'mesh_size', 'mesh_depth', 'salvage', 'piece_weight', 'colour', 'no_of_pcs',
@@ -3600,6 +3602,7 @@ def order_entry(request):
 
     # P&L columns for the order table (same breakdown as P&L window)
     pl_cache = {}
+    orders_data_by_key = {str(item['order_key']): item for item in orders_data}
     for o in orders:
         o.pl_twine_breakdown = ''
         o.pl_twine_rows = []
@@ -3624,17 +3627,29 @@ def order_entry(request):
         elif getattr(o, 'profit_loss', None) is not None:
             o.pl_profit_loss_display = str(o.profit_loss)
         # Mirror P&L into orders_json for edit / modal sync
-        for item in orders_data:
-            if item['order_key'] == o.order_key:
-                item['pl_profit_loss'] = str(o.pl_profit_loss) if o.pl_profit_loss is not None else ''
-                item['pl_profit_per_kg'] = str(o.pl_profit_per_kg) if o.pl_profit_per_kg is not None else ''
-                item['pl_profit_per_day'] = str(o.pl_profit_per_day) if o.pl_profit_per_day is not None else ''
-                item['pl_twine_rows'] = o.pl_twine_rows
-                break
+        item = orders_data_by_key.get(str(o.order_key))
+        if item is not None:
+            item['pl_profit_loss'] = str(o.pl_profit_loss) if o.pl_profit_loss is not None else ''
+            item['pl_profit_per_kg'] = str(o.pl_profit_per_kg) if o.pl_profit_per_kg is not None else ''
+            item['pl_profit_per_day'] = str(o.pl_profit_per_day) if o.pl_profit_per_day is not None else ''
+            item['pl_twine_rows'] = o.pl_twine_rows
     orders_json = json.dumps(orders_data, default=str)
 
     from .models import ProductionTracker
-    production_trackers = list(ProductionTracker.objects.all().values('pt_key', 'product', 'system_spec', 'user_spec', 'mm'))
+    _pt_rows = pl_cache.get('pt_all_rows')
+    if _pt_rows is not None:
+        production_trackers = [
+            {
+                'pt_key': _pt.pt_key,
+                'product': _pt.product,
+                'system_spec': _pt.system_spec,
+                'user_spec': _pt.user_spec,
+                'mm': _pt.mm,
+            }
+            for _pt in _pt_rows
+        ]
+    else:
+        production_trackers = list(ProductionTracker.objects.all().values('pt_key', 'product', 'system_spec', 'user_spec', 'mm'))
 
     try:
         from .models import CompanySettings as _CS
@@ -3687,6 +3702,34 @@ def parse_date(value):
     except (ValueError, TypeError):
         return None
 
+def _cached_first_by_attribute(cache, cache_key, model, key_attr):
+    """Load all rows of a small reference model once per request, first row per key."""
+    if cache is None:
+        return None
+    if cache_key not in cache:
+        mapping = {}
+        for obj in model.objects.all():
+            key = getattr(obj, key_attr, None)
+            if key not in mapping:
+                mapping[key] = obj
+        cache[cache_key] = mapping
+    return cache[cache_key]
+
+
+def _get_latest_twine_purchase_map(cache):
+    """Load latest twine Purchase per material code once per request."""
+    if cache is None:
+        return None
+    if 'latest_twine_purchase_map' not in cache:
+        from .models import Purchase
+        mapping = {}
+        for purchase in Purchase.objects.filter(is_twine=True).order_by('-delivery_date', '-purchase_key'):
+            if purchase.material_code not in mapping:
+                mapping[purchase.material_code] = purchase
+        cache['latest_twine_purchase_map'] = mapping
+    return cache['latest_twine_purchase_map']
+
+
 def _get_latest_twine_price(material_code, cache=None):
     """
     Return the latest GST-inclusive price for a twine material code.
@@ -3705,9 +3748,13 @@ def _get_latest_twine_price(material_code, cache=None):
         price_cache = cache.setdefault('twine_price', {})
         if material_code in price_cache:
             return price_cache[material_code]
-    latest = Purchase.objects.filter(
-        material_code=material_code, is_twine=True
-    ).order_by('-delivery_date', '-purchase_key').first()
+    purchase_map = _get_latest_twine_purchase_map(cache)
+    if purchase_map is not None:
+        latest = purchase_map.get(material_code)
+    else:
+        latest = Purchase.objects.filter(
+            material_code=material_code, is_twine=True
+        ).order_by('-delivery_date', '-purchase_key').first()
     result = None
     if latest and latest.unit_price is not None:
         gst = latest.gst_percent or Decimal('0')
@@ -3727,13 +3774,17 @@ def _find_production_tracker(sale, cache=None):
     Find the best-matching ProductionTracker for a sale, trying multiple
     strategies in order of specificity.  Returns a PT instance or None.
 
-    ``cache`` is an optional per-request dict; results are keyed by
-    (spec, twine) so sales sharing a specification reuse the same lookup.
+    ``cache`` is an optional per-request dict; results are cached per
+    (spec, twine, mm) and reference lookups are reused across sales.
     """
     import re as _re
     from .models import ProductionTracker
     spec = sale.prod_spec
-    cache_key = (spec, sale.twine, sale.speification)
+    mm_match = _re.search(r'(\d+)\s*MM', sale.speification or '', _re.IGNORECASE)
+    mm_token = mm_match.group(1) if mm_match else ''
+    twine_token = (sale.twine or '').strip().lower()
+    mm_low = mm_token.strip().lower()
+    cache_key = (spec, twine_token, mm_low)
     if cache is not None and cache_key in cache.setdefault('pt', {}):
         return cache['pt'][cache_key]
     if not spec:
@@ -3741,30 +3792,88 @@ def _find_production_tracker(sale, cache=None):
             cache['pt'][cache_key] = None
         return None
 
-    pt = ProductionTracker.objects.filter(system_spec=spec).first()
+    all_pt_rows = None
+    if cache is not None:
+        all_pt_rows = cache.get('pt_all_rows')
+        if all_pt_rows is None:
+            all_pt_rows = list(ProductionTracker.objects.all())
+            cache['pt_all_rows'] = all_pt_rows
+
+    system_cache = cache.setdefault('pt_system_spec', {}) if cache is not None else None
+    if system_cache is not None and spec in system_cache:
+        pt = system_cache[spec]
+    else:
+        if all_pt_rows is not None:
+            pt = next((r for r in all_pt_rows if r.system_spec == spec), None)
+        else:
+            pt = ProductionTracker.objects.filter(system_spec=spec).first()
+        if system_cache is not None:
+            system_cache[spec] = pt
     if not pt:
         # Several trackers can share one user_spec and differ only by product/mm,
         # so narrow by the sale's product and mesh size from Specification.
-        user_qs = ProductionTracker.objects.annotate(
-            clean_user_spec=Trim('user_spec')
-        ).filter(clean_user_spec=spec)
-        pool = user_qs
-        if sale.twine and user_qs.filter(product__iexact=sale.twine).exists():
-            pool = user_qs.filter(product__iexact=sale.twine)
-        mm_match = _re.search(r'(\d+)\s*MM', sale.speification or '', _re.IGNORECASE)
+        user_rows_cache = cache.setdefault('pt_user_spec_rows', {}) if cache is not None else None
+        if user_rows_cache is not None and spec in user_rows_cache:
+            user_rows = user_rows_cache[spec]
+        else:
+            if all_pt_rows is not None:
+                user_rows = [r for r in all_pt_rows if (r.user_spec or '').strip(' ') == spec]
+            else:
+                user_rows = list(
+                    ProductionTracker.objects.annotate(
+                        clean_user_spec=Trim('user_spec')
+                    ).filter(clean_user_spec=spec)
+                )
+            if user_rows_cache is not None:
+                user_rows_cache[spec] = user_rows
+        twine_rows = [
+            r for r in user_rows
+            if twine_token and (r.product or '').strip().lower() == twine_token
+        ]
+        pool = twine_rows if twine_rows else user_rows
         if mm_match:
-            pt = pool.filter(mm__iexact=mm_match.group(1)).first()
+            mm_rows = [r for r in pool if str(r.mm or '').strip().lower() == mm_low]
+            pt = mm_rows[0] if mm_rows else None
         if not pt:
-            pt = pool.first()
+            pt = pool[0] if pool else None
     if not pt:
-        pt = ProductionTracker.objects.filter(system_spec__icontains=spec).first()
+        icontains_cache = cache.setdefault('pt_system_icontains', {}) if cache is not None else None
+        if icontains_cache is not None and spec in icontains_cache:
+            pt = icontains_cache[spec]
+        else:
+            if all_pt_rows is not None:
+                spec_low = spec.lower()
+                pt = next(
+                    (r for r in all_pt_rows if spec_low in (r.system_spec or '').lower()),
+                    None,
+                )
+            else:
+                pt = ProductionTracker.objects.filter(system_spec__icontains=spec).first()
+            if icontains_cache is not None:
+                icontains_cache[spec] = pt
     if not pt:
-        mm_match = _re.search(r'(\d+)\s*MM', sale.speification or '', _re.IGNORECASE)
         if mm_match and sale.twine:
-            pt = ProductionTracker.objects.filter(
-                product__iexact=sale.twine,
-                mm__iexact=mm_match.group(1)
-            ).first()
+            pm_cache = cache.setdefault('pt_product_mm', {}) if cache is not None else None
+            pm_key = (twine_token, mm_low)
+            if pm_cache is not None and pm_key in pm_cache:
+                pt = pm_cache[pm_key]
+            else:
+                if all_pt_rows is not None:
+                    pt = next(
+                        (
+                            r for r in all_pt_rows
+                            if (r.product or '').strip().lower() == twine_token
+                            and str(r.mm or '').lower() == mm_token.lower()
+                        ),
+                        None,
+                    )
+                else:
+                    pt = ProductionTracker.objects.filter(
+                        product__iexact=sale.twine,
+                        mm__iexact=mm_match.group(1)
+                    ).first()
+                if pm_cache is not None:
+                    pm_cache[pm_key] = pt
     if not pt:
         if cache is not None:
             cache['pt'][cache_key] = None
@@ -3772,9 +3881,26 @@ def _find_production_tracker(sale, cache=None):
 
     # If the PT product doesn't match the sale twine, try to find a better one
     if pt.product and sale.twine and pt.product.upper() != sale.twine.upper():
-        alt = ProductionTracker.objects.filter(
-            product__iexact=sale.twine, mm=pt.mm
-        ).first()
+        alt_cache = cache.setdefault('pt_alt_product_mm', {}) if cache is not None else None
+        alt_key = (twine_token, str(pt.mm or '').strip())
+        if alt_cache is not None and alt_key in alt_cache:
+            alt = alt_cache[alt_key]
+        else:
+            if all_pt_rows is not None:
+                alt = next(
+                    (
+                        r for r in all_pt_rows
+                        if (r.product or '').strip().lower() == twine_token
+                        and r.mm == pt.mm
+                    ),
+                    None,
+                )
+            else:
+                alt = ProductionTracker.objects.filter(
+                    product__iexact=sale.twine, mm=pt.mm
+                ).first()
+            if alt_cache is not None:
+                alt_cache[alt_key] = alt
         if alt:
             pt = alt
     if cache is not None:
@@ -4126,16 +4252,14 @@ def _build_profit_loss_breakdown(sale, cache=None):
             return None, 'No twine row data found in Production Tracker (twine_rows field is empty)'
 
         # Build display-friendly rows with price source info
-        latest_purchase_cache = cache.setdefault('latest_purchase', {}) if cache is not None else None
+        latest_purchase_map = _get_latest_twine_purchase_map(cache)
         display_rows = []
         for row in twine_rows_detail:
             code = row['material_code']
-            if latest_purchase_cache is not None and code in latest_purchase_cache:
-                latest_p = latest_purchase_cache[code]
+            if latest_purchase_map is not None:
+                latest_p = latest_purchase_map.get(code)
             else:
                 latest_p = Purchase.objects.filter(material_code=code, is_twine=True).order_by('-delivery_date', '-purchase_key').first()
-                if latest_purchase_cache is not None:
-                    latest_purchase_cache[code] = latest_p
             if price_overrides and code in price_overrides:
                 price_source = "Manual override"
             else:
@@ -4162,13 +4286,11 @@ def _build_profit_loss_breakdown(sale, cache=None):
         req_days  = Decimal(str(pt.required_days)) if pt.required_days else Decimal('1')
         sale_required_days = None
         if pt.machine:
-            moc_cache = cache.setdefault('moc', {}) if cache is not None else None
-            if moc_cache is not None and pt.machine in moc_cache:
-                moc = moc_cache[pt.machine]
+            moc_map = _cached_first_by_attribute(cache, 'moc_all_map', MachineOperationalCost, 'machine_number')
+            if moc_map is not None:
+                moc = moc_map.get(pt.machine)
             else:
                 moc = MachineOperationalCost.objects.filter(machine_number=pt.machine).first()
-                if moc_cache is not None:
-                    moc_cache[pt.machine] = moc
             if moc:
                 daily_cost = (
                     moc.operator_cost_per_day + moc.bobbin_winder_cost_per_day +
@@ -4213,24 +4335,20 @@ def _build_profit_loss_breakdown(sale, cache=None):
         processing_cost = Decimal('0')
         colour_cost     = Decimal('0')
         processing_detail = {}
-        product_cache = cache.setdefault('product', {}) if cache is not None else None
+        product_map = _cached_first_by_attribute(cache, 'product_all_map', Product, 'code')
         if sale.twine:
-            if product_cache is not None and sale.twine in product_cache:
-                prod = product_cache[sale.twine]
+            if product_map is not None:
+                prod = product_map.get(sale.twine)
             else:
                 prod = Product.objects.filter(code=sale.twine).first()
-                if product_cache is not None:
-                    product_cache[sale.twine] = prod
         else:
             prod = None
         if prod and prod.material_id:
-            pc_cache = cache.setdefault('processing_cost', {}) if cache is not None else None
-            if pc_cache is not None and prod.material_id in pc_cache:
-                pc = pc_cache[prod.material_id]
+            pc_map = _cached_first_by_attribute(cache, 'processing_all_map', ProcessingCost, 'material_code')
+            if pc_map is not None:
+                pc = pc_map.get(prod.material_id)
             else:
                 pc = ProcessingCost.objects.filter(material_code=prod.material_id).first()
-                if pc_cache is not None:
-                    pc_cache[prod.material_id] = pc
         proc_rate   = _rate_override('processing', (pc.processing_cost_per_kg if pc else Decimal('0')) or Decimal('0'))
         colour_rate = _rate_override('colour',     (pc.color_cost_per_kg      if pc else Decimal('0')) or Decimal('0'))
         processing_cost = expense_weight * proc_rate
@@ -4483,7 +4601,7 @@ def update_sale_twine_prices_api(request):
 # Order Profit & Loss (mirrors Sales)
 # =======================
 
-def _order_weight_kg(order):
+def _order_weight_kg(order, cache=None):
     """Convert order quantity to kg. Bag uses CompanySettings.default_bag_weight if set."""
     from decimal import Decimal
     qty = Decimal(str(getattr(order, 'quantity', 0) or 0))
@@ -4493,8 +4611,13 @@ def _order_weight_kg(order):
     # Bag
     try:
         from .models import CompanySettings
-        cs = CompanySettings.objects.first()
-        bag_w = Decimal(str(cs.default_bag_weight)) if cs and cs.default_bag_weight else Decimal('0')
+        if cache is not None and 'bag_weight_kg' in cache:
+            bag_w = cache['bag_weight_kg']
+        else:
+            cs = CompanySettings.objects.first()
+            bag_w = Decimal(str(cs.default_bag_weight)) if cs and cs.default_bag_weight else Decimal('0')
+            if cache is not None:
+                cache['bag_weight_kg'] = bag_w
         if bag_w > 0:
             return qty * bag_w
     except Exception:
@@ -4505,10 +4628,17 @@ def _order_weight_kg(order):
 
 def _order_spec_string(order):
     """Build a Specification-like string for PT lookup from the first OrderSpecification."""
-    try:
-        spec = order.specifications.first() if hasattr(order, 'specifications') else None
-    except Exception:
-        spec = None
+    if hasattr(order, 'first_spec'):
+        spec = order.first_spec
+    else:
+        try:
+            prefetched = getattr(order, '_prefetched_objects_cache', {}).get('specifications')
+            if prefetched is not None:
+                spec = prefetched[0] if prefetched else None
+            else:
+                spec = order.specifications.first() if hasattr(order, 'specifications') else None
+        except Exception:
+            spec = None
     if spec and spec.mesh_size:
         return f"{spec.mesh_size}MM-{spec.mesh_depth or ''}MD-{spec.salvage or ''}Sel"
     # Try temp attributes set by APIs
@@ -4530,7 +4660,7 @@ def _build_order_profit_loss_breakdown(order, cache=None):
             return default
 
     try:
-        weight = _order_weight_kg(order)
+        weight = _order_weight_kg(order, cache)
         if not weight or weight <= 0:
             return None, 'No weight value on this order (quantity required)'
         if not getattr(order, 'prod_spec', None):
@@ -5034,7 +5164,20 @@ def sales_entry(request):
         item['pl_profit_per_kg'] = str(s.pl_profit_per_kg) if s.pl_profit_per_kg is not None else ''
         item['pl_profit_per_day'] = str(s.pl_profit_per_day) if s.pl_profit_per_day is not None else ''
     from .models import ProductionTracker
-    production_trackers = list(ProductionTracker.objects.all().values('pt_key', 'product', 'system_spec', 'user_spec', 'mm'))
+    _pt_rows = pl_cache.get('pt_all_rows')
+    if _pt_rows is not None:
+        production_trackers = [
+            {
+                'pt_key': _pt.pt_key,
+                'product': _pt.product,
+                'system_spec': _pt.system_spec,
+                'user_spec': _pt.user_spec,
+                'mm': _pt.mm,
+            }
+            for _pt in _pt_rows
+        ]
+    else:
+        production_trackers = list(ProductionTracker.objects.all().values('pt_key', 'product', 'system_spec', 'user_spec', 'mm'))
     return render(request, 'marania_invoice_app/sales_entry.html', {
         'sales': sales_list,
         'sales_json': json.dumps(sales_json),
