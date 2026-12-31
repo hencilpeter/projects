@@ -1438,6 +1438,16 @@ class BulkAttendanceTests(BaseDataMixin, TestCase):
         self.assertIn("Line 6: Enter a valid time", joined)
         self.assertIn("Line 7: Use DD-MM-YYYY", joined)
 
+    def test_round_up_hours_helper(self):
+        from attendance.bulk import round_up_hours
+
+        self.assertEqual(round_up_hours(Decimal("8.00"), 0), Decimal("8.00"))
+        self.assertEqual(round_up_hours(Decimal("8.01"), 0), Decimal("9.00"))
+        self.assertEqual(round_up_hours(Decimal("8.17"), 15), Decimal("8.00"))
+        self.assertEqual(round_up_hours(Decimal("8.33"), 15), Decimal("9.00"))
+        self.assertEqual(round_up_hours(Decimal("10.75"), 15), Decimal("11.00"))
+        self.assertEqual(round_up_hours(Decimal("0"), 0), Decimal("0.00"))
+
     def test_month_page_lists_only_the_selected_month(self):
         make_attendance(self.ramesh, date(2026, 12, 2), "PRESENT")
         make_attendance(self.ramesh, date(2026, 11, 28), "PRESENT")
@@ -1555,6 +1565,26 @@ class BulkAttendanceTests(BaseDataMixin, TestCase):
         )
         self.assertEqual(response.status_code, 403)
         self.assertEqual(Attendance.objects.count(), 1)
+
+    def test_bulk_page_shows_rounded_hours_column(self):
+        make_attendance(self.ramesh, date(2026, 12, 2), "PRESENT")  # 09:00-18:00 => 8.00 worked
+        # make a short day to see rounding effect
+        att = Attendance.objects.create(employee=self.ramesh, date=date(2026, 12, 3), status="PRESENT")
+        AttendancePunch.objects.create(attendance=att, check_in=time(9, 0), check_out=time(17, 10))
+        att.recalculate_hours(commit=True)  # 8h10m minus 1h break = 7.17h
+        self.client.force_login(self.supervisor)
+        response = self.client.get(
+            "/attendance/bulk/",
+            {"employee": self.ramesh.pk, "month": "2026-12", "round": "15"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Rounded Hrs")
+        self.assertContains(response, "Rounding grace (min)")
+        records = list(response.context["records"])
+        by_date = {r.date: r for r in records}
+        self.assertEqual(by_date[date(2026, 12, 2)].rounded_hours, Decimal("8.00"))
+        self.assertEqual(by_date[date(2026, 12, 3)].rounded_hours, Decimal("7.00"))  # 7h10m, grace 15 => 7
+        self.assertEqual(response.context["round_minutes"], 15)
 
     def test_staff_can_upload_but_operators_cannot_open_bulk_page(self):
         self.client.force_login(self.staff)

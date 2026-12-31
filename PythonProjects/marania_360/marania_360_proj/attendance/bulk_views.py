@@ -123,11 +123,12 @@ class BulkPreviewView(RoleRequiredMixin, View):
         employee = get_object_or_404(Employee, pk=_employee_id(request.POST.get("employee")))
         start, end, month_value = month_range(request.POST.get("month"))
         replace = request.POST.get("replace") == "1"
+        round_minutes = _round_minutes(request.POST.get("round"))
 
         text, read_error = _read_upload(request)
         if read_error:
             messages.error(request, read_error)
-            return redirect(_bulk_url(employee.pk, month_value, _round_minutes(request.POST.get("round"))))
+            return redirect(_bulk_url(employee.pk, month_value, round_minutes))
 
         days, errors = parse_bulk_text(text, start, end)
         if not days and not errors:
