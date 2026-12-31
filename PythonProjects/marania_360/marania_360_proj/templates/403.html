@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Access denied · MARANIA 360{% endblock %}
+{% block page_heading %}Access denied{% endblock %}
+{% block page_subtitle %}You do not have permission to open this page.{% endblock %}
+
+{% block content %}
+<div class="card confirm-card">
+  <div class="confirm-icon">{% include "includes/icon.html" with name="shield" %}</div>
+  <h2>Permission required</h2>
+  <p class="confirm-message">
+    {% if exception %}{{ exception }}{% else %}Your account role does not allow access to this part of MARANIA 360.{% endif %}
+    If you believe this is a mistake, contact your administrator.
+  </p>
+  <div class="confirm-actions">
+    <a href="{% url 'dashboard' %}" class="btn btn-primary">{% include "includes/icon.html" with name="dashboard" %} Back to dashboard</a>
+  </div>
+</div>
+{% endblock %}

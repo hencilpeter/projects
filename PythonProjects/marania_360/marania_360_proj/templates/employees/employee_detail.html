@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+{% block title %}{{ employee.full_name }} · Employees · MARANIA 360{% endblock %}
+{% block page_heading %}Employee profile{% endblock %}
+{% block page_subtitle %}{{ employee.employee_id }} · {{ employee.designation }} · {{ employee.department.name }}{% endblock %}
+
+{% block content %}
+<div class="card" style="margin-bottom: 18px;">
+  <div class="profile-head">
+    <span class="avatar avatar-lg">{{ employee.first_name|slice:":1"|upper }}{{ employee.last_name|slice:":1"|upper }}</span>
+    <div class="profile-head-main">
+      <h2>{{ employee.full_name }}</h2>
+      <p class="profile-sub">{{ employee.employee_id }} · {{ employee.designation }} · {{ employee.department.name }}</p>
+      <div class="profile-tags">
+        <span class="badge badge-{{ employee.status_css }}">{{ employee.get_status_display }}</span>
+        <span class="badge badge-neutral">{{ employee.get_employment_type_display }}</span>
+        {% if employee.user_account %}<span class="badge badge-info">User: @{{ employee.user_account.username }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="profile-actions">
+      {% if request.user.is_admin_role or request.user.role == "SUPERVISOR" %}
+      <a href="{% url 'employees:employee_update' employee.pk %}" class="btn btn-primary">{% include "includes/icon.html" with name="edit" %} Edit employee</a>
+      {% endif %}
+      {% if request.user.is_admin_role %}
+      <a href="{% url 'employees:employee_delete' employee.pk %}" class="btn btn-secondary" style="color: var(--red-600);">{% include "includes/icon.html" with name="trash" %} Delete</a>
+      {% endif %}
+      <a href="{% url 'employees:employee_list' %}" class="btn btn-secondary">{% include "includes/icon.html" with name="arrow-left" %} All employees</a>
+    </div>
+  </div>
+  <dl class="detail-grid">
+    <div class="detail-item"><dt>Employee ID</dt><dd>{{ employee.employee_id }}</dd></div>
+    <div class="detail-item"><dt>Department</dt><dd>{{ employee.department.name }}</dd></div>
+    <div class="detail-item"><dt>Designation</dt><dd>{{ employee.designation }}</dd></div>
+    <div class="detail-item"><dt>Joining date</dt><dd>{{ employee.joining_date|date:"d M Y" }}</dd></div>
+    <div class="detail-item"><dt>Employment type</dt><dd>{{ employee.get_employment_type_display }}</dd></div>
+    <div class="detail-item"><dt>Employment status</dt><dd><span class="badge badge-{{ employee.status_css }}">{{ employee.get_status_display }}</span></dd></div>
+    <div class="detail-item"><dt>Email</dt><dd>{{ employee.email|default:"—" }}</dd></div>
+    <div class="detail-item"><dt>Phone</dt><dd>{{ employee.phone }}{% if employee.alternate_phone %}<br><span class="text-muted small">Alt: {{ employee.alternate_phone }}</span>{% endif %}</dd></div>
+    <div class="detail-item"><dt>Date of birth</dt><dd>{{ employee.date_of_birth|date:"d M Y"|default:"—" }}</dd></div>
+    <div class="detail-item"><dt>Gender</dt><dd>{{ employee.get_gender_display|default:"—" }}</dd></div>
+    <div class="detail-item"><dt>Emergency contact</dt><dd>{% if employee.emergency_contact_name or employee.emergency_contact_phone %}{{ employee.emergency_contact_name|default:"—" }}<br><span class="text-muted small">{{ employee.emergency_contact_phone|default:"—" }}</span>{% else %}—{% endif %}</dd></div>
+    <div class="detail-item"><dt>Address</dt><dd>{{ employee.address|default:"—"|linebreaksbr }}</dd></div>
+  </dl>
+  {% if employee.notes %}
+  <div style="padding: 0 20px 18px;"><div class="report-notes" style="margin: 0;"><strong>Notes</strong><p class="desc-block">{{ employee.notes }}</p></div></div>
+  {% endif %}
+</div>
+
+<div class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="attendance" %}</span>
+    <div class="stat-info"><div class="stat-label">Attendance Records</div><div class="stat-value">{{ attendance_totals.records }}</div><div class="stat-meta">All recorded days</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="check-circle" %}</span>
+    <div class="stat-info"><div class="stat-label">Days Attended</div><div class="stat-value">{{ attendance_totals.present }}</div><div class="stat-meta">Present, late or half day</div></div>
+  </div>
+  {% if request.user.is_admin_role or request.user.role == "SUPERVISOR" %}
+  <div class="stat-card">
+    <span class="stat-icon amber">{% include "includes/icon.html" with name="bobbins" %}</span>
+    <div class="stat-info"><div class="stat-label">Bobbins Outstanding</div><div class="stat-value">{{ bobbin_outstanding }}</div><div class="stat-meta">Issued minus returned</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon purple">{% include "includes/icon.html" with name="machines" %}</span>
+    <div class="stat-info"><div class="stat-label">Machine Assignments</div><div class="stat-value">{{ assignments|length }}</div><div class="stat-meta">Recent assignments shown below</div></div>
+  </div>
+  {% else %}
+  <div class="stat-card">
+    <span class="stat-icon purple">{% include "includes/icon.html" with name="user" %}</span>
+    <div class="stat-info"><div class="stat-label">User Account</div><div class="stat-value" style="font-size: 17px;">{% if employee.user_account %}@{{ employee.user_account.username }}{% else %}Not linked{% endif %}</div><div class="stat-meta">{% if employee.user_account %}{{ employee.user_account.get_role_display }}{% else %}No login account{% endif %}</div></div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="grid-2-1" style="margin-bottom: 18px;">
+  <section class="card">
+    <div class="card-header with-border">
+      <div><h3 class="card-title">Recent attendance</h3><p class="card-subtitle">Latest 10 attendance records</p></div>
+      <a href="{% url 'attendance:attendance_list' %}?q={{ employee.employee_id }}&filtered=1" class="btn btn-sm btn-secondary">Open register</a>
+    </div>
+    <div class="table-wrap">
+      <table class="table compact">
+        <thead><tr><th>Date</th><th>Status</th><th>Check-in / Check-out Intervals</th><th class="text-right">Worked</th><th class="text-right">Overtime</th></tr></thead>
+        <tbody>
+          {% for record in attendances %}
+          <tr>
+            <td class="nowrap">{{ record.date|date:"d M Y" }}</td>
+            <td><span class="badge badge-{{ record.status_css }}">{{ record.get_status_display }}</span>{% if record.punch_count > 1 %}<span class="cell-sub">{{ record.punch_count }} intervals</span>{% endif %}</td>
+            <td>{{ record.interval_summary }}</td>
+            <td class="text-right">{{ record.worked_hours|floatformat:2 }}</td>
+            <td class="text-right">{{ record.overtime_hours|floatformat:2 }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5"><div class="empty-state" style="padding: 24px 12px;"><p style="margin:0;">No attendance records yet.</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header with-border">
+      <div><h3 class="card-title">Record history</h3><p class="card-subtitle">Changes made to this employee profile</p></div>
+    </div>
+    {% if request.user.is_admin_role or request.user.role == "SUPERVISOR" %}
+    <div style="padding: 14px 20px 18px;">
+      {% if activity_history %}
+      <ul class="timeline">
+        {% for log in activity_history %}
+        <li>
+          <span class="timeline-time">{{ log.created_at|date:"d M Y, H:i" }} · {{ log.user.display_name|default:"System" }}</span>
+          <p><strong>{{ log.get_action_display }}:</strong> {{ log.description }}</p>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="text-muted" style="margin:0; font-size:12.5px;">No changes have been recorded for this profile yet.</p>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="card-body"><p class="text-muted" style="margin:0; font-size:12.5px;">Profile history is available to supervisors and administrators.</p></div>
+    {% endif %}
+  </section>
+</div>
+
+{% if request.user.is_admin_role or request.user.role == "SUPERVISOR" %}
+<div class="grid-2" style="margin-bottom: 18px;">
+  <section class="card">
+    <div class="card-header with-border">
+      <div><h3 class="card-title">Machine assignments</h3><p class="card-subtitle">Recent operator assignments</p></div>
+      <a href="{% url 'machines:assignment_list' %}?q={{ employee.employee_id }}&status=all&filtered=1" class="btn btn-sm btn-secondary">All assignments</a>
+    </div>
+    <div class="table-wrap">
+      <table class="table compact">
+        <thead><tr><th>Machine</th><th>Shift</th><th>Period</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for assignment in assignments %}
+          <tr>
+            <td><a class="cell-main" href="{% url 'machines:machine_detail' assignment.machine.pk %}">{{ assignment.machine.machine_number }}</a><span class="cell-sub">{{ assignment.machine.name }}</span></td>
+            <td>{{ assignment.get_shift_display }}</td>
+            <td class="nowrap">{{ assignment.assigned_date|date:"d M Y" }} – {% if assignment.end_date %}{{ assignment.end_date|date:"d M Y" }}{% else %}Ongoing{% endif %}</td>
+            <td><span class="badge badge-{{ assignment.status_css }}">{{ assignment.status_label }}</span></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4"><div class="empty-state" style="padding: 24px 12px;"><p style="margin:0;">No machine assignments.</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header with-border">
+      <div><h3 class="card-title">Mending activities</h3><p class="card-subtitle">Work assigned to this employee</p></div>
+      <a href="{% url 'mending:mending_list' %}?employee={{ employee.pk }}&filtered=1" class="btn btn-sm btn-secondary">All mending</a>
+    </div>
+    <div class="table-wrap">
+      <table class="table compact">
+        <thead><tr><th>Work Date</th><th>Lot / Ref</th><th>Description</th><th class="text-right">Qty</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for activity in mending_activities %}
+          <tr>
+            <td class="nowrap">{{ activity.work_date|date:"d M Y" }}</td>
+            <td>{{ activity.lot_number|default:"—" }}</td>
+            <td><a class="cell-main" href="{% url 'mending:mending_detail' activity.pk %}">{{ activity.description|truncatechars:42 }}</a></td>
+            <td class="text-right">{{ activity.quantity_completed }}/{{ activity.quantity_assigned }}</td>
+            <td><span class="badge badge-{{ activity.status_css }}">{{ activity.get_status_display }}</span></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5"><div class="empty-state" style="padding: 24px 12px;"><p style="margin:0;">No mending work assigned.</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-header with-border">
+      <div><h3 class="card-title">Recent machine operations</h3><p class="card-subtitle">Latest records where this employee was operator</p></div>
+      <a href="{% url 'machines:operation_list' %}?operator={{ employee.pk }}&filtered=1" class="btn btn-sm btn-secondary">All operations</a>
+    </div>
+    <div class="table-wrap">
+      <table class="table compact">
+        <thead><tr><th>Date</th><th>Machine</th><th>Shift</th><th class="text-right">Op. Hrs</th><th class="text-right">Output</th></tr></thead>
+        <tbody>
+          {% for op in operations %}
+          <tr>
+            <td class="nowrap">{{ op.date|date:"d M Y" }}</td>
+            <td><span class="cell-main">{{ op.machine.machine_number }}</span><span class="cell-sub">{{ op.machine.name }}</span></td>
+            <td><span class="badge badge-{{ op.shift_css }}">{{ op.get_shift_display }}</span></td>
+            <td class="text-right">{{ op.operating_hours|floatformat:2 }}</td>
+            <td class="text-right">{{ op.production_output|floatformat:2 }} <span class="text-muted small">{{ op.get_output_unit_display }}</span></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5"><div class="empty-state" style="padding: 24px 12px;"><p style="margin:0;">No machine operations recorded.</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header with-border">
+      <div><h3 class="card-title">Bobbin transactions</h3><p class="card-subtitle">Recent issues and returns for this employee</p></div>
+      <a href="{% url 'bobbins:bobbin_list' %}?employee={{ employee.pk }}&filtered=1" class="btn btn-sm btn-secondary">All movements</a>
+    </div>
+    <div class="table-wrap">
+      <table class="table compact">
+        <thead><tr><th>Date</th><th>Type</th><th>Bobbin Type</th><th class="text-right">Qty</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for txn in bobbin_transactions %}
+          <tr>
+            <td class="nowrap">{{ txn.transaction_date|date:"d M Y" }}</td>
+            <td><span class="badge badge-{{ txn.type_css }}">{{ txn.get_transaction_type_display }}</span></td>
+            <td>{{ txn.bobbin_type }}</td>
+            <td class="text-right">{{ txn.quantity }}</td>
+            <td><span class="small text-muted">{{ txn.status_label }}</span></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5"><div class="empty-state" style="padding: 24px 12px;"><p style="margin:0;">No bobbin transactions.</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endif %}
+{% endblock %}

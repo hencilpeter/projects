@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Activity Log · MARANIA 360{% endblock %}
+{% block page_heading %}Activity Log{% endblock %}
+{% block page_subtitle %}User activity and modification history across all MARANIA 360 modules{% endblock %}
+
+{% block content %}
+<div class="filter-card">
+  <form method="get" class="filter-form" data-autosubmit>
+    <input type="hidden" name="filtered" value="1">
+    <div class="filter-group grow">
+      <label for="auditSearch">Search</label>
+      <input id="auditSearch" type="search" name="q" value="{{ filters.q }}" class="form-control" placeholder="User, username, record or description">
+    </div>
+    <div class="filter-group narrow">
+      <label for="auditAction">Action</label>
+      <select id="auditAction" name="action" class="form-select">
+        <option value="">All actions</option>
+        {% for value, label in actions %}<option value="{{ value }}" {% if filters.action == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-group">
+      <label for="auditModel">Record type</label>
+      <select id="auditModel" name="model" class="form-select">
+        <option value="">All record types</option>
+        {% for model in models %}<option value="{{ model }}" {% if filters.model == model %}selected{% endif %}>{{ model }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-group">
+      <label for="auditUser">User</label>
+      <select id="auditUser" name="user" class="form-select">
+        <option value="">All users</option>
+        {% for user in users %}<option value="{{ user.pk }}" {% if filters.user == user.pk|stringformat:"s" %}selected{% endif %}>{{ user.display_name }} ({{ user.username }})</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-group narrow">
+      <label for="auditFrom">From</label>
+      <input id="auditFrom" type="date" name="date_from" value="{{ filters.date_from|date:'Y-m-d' }}" class="form-control">
+    </div>
+    <div class="filter-group narrow">
+      <label for="auditTo">To</label>
+      <input id="auditTo" type="date" name="date_to" value="{{ filters.date_to|date:'Y-m-d' }}" class="form-control">
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="filter" %} Filter</button>
+      <a href="{% url 'audit_log' %}" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="section-head" style="margin-top: 0;">
+  <div><h2>Recorded activity</h2><p>{{ total_logs }} entr{{ total_logs|pluralize:"y,ies" }} match your filters</p></div>
+  <a href="{% url 'audit_log' %}?filtered=1" class="btn btn-secondary">{% include "includes/icon.html" with name="refresh" %} Show all dates</a>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>When</th><th>User</th><th>Action</th><th>Record</th><th>Description</th><th>Changes</th></tr>
+      </thead>
+      <tbody>
+        {% for log in page_obj %}
+        <tr>
+          <td class="nowrap"><span class="cell-main">{{ log.created_at|date:"d M Y" }}</span><span class="cell-sub">{{ log.created_at|date:"H:i:s" }}{% if log.ip_address %} · {{ log.ip_address }}{% endif %}</span></td>
+          <td>{% if log.user %}<span class="cell-main">{{ log.user.display_name }}</span><span class="cell-sub">@{{ log.user.username }} · {{ log.user.get_role_display }}</span>{% else %}<span class="text-muted">System</span>{% endif %}</td>
+          <td><span class="badge badge-{{ log.action_css }}">{{ log.get_action_display }}</span></td>
+          <td>{% if log.model_name %}<span class="cell-main">{{ log.model_name }}</span>{% if log.object_repr %}<span class="cell-sub">{{ log.object_repr|truncatechars:42 }}</span>{% endif %}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td style="min-width: 220px;">{{ log.description|default:"—" }}</td>
+          <td>
+            {% if log.changes %}
+            <details class="history-changes">
+              <summary>View changes</summary>
+              <pre>{{ log.changes|pretty }}</pre>
+            </details>
+            {% else %}<span class="text-muted">—</span>{% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="audit" %}</span><h3>No activity matches these filters</h3><p>Try a wider date range or reset the filters to see more of the audit trail.</p><a href="{% url 'audit_log' %}?filtered=1" class="btn btn-sm btn-primary">Show all dates</a></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "includes/pagination.html" %}
+</div>
+{% endblock %}

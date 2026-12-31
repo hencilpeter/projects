@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ account.display_name }} · Users · MARANIA 360{% endblock %}
+{% block page_heading %}User account{% endblock %}
+{% block page_subtitle %}Account details and recent activity{% endblock %}
+
+{% block content %}
+<div class="card" style="margin-bottom: 18px;">
+  <div class="profile-head">
+    <span class="avatar avatar-lg">{{ account.initials }}</span>
+    <div class="profile-head-main">
+      <h2>{{ account.display_name }}</h2>
+      <p class="profile-sub">@{{ account.username }} · {{ account.email|default:"No email address" }}</p>
+      <div class="profile-tags">
+        <span class="badge badge-{{ account.role_css }}">{{ account.get_role_display }}</span>
+        {% if account.is_active %}<span class="badge badge-success">Active</span>{% else %}<span class="badge badge-neutral">Inactive</span>{% endif %}
+        {% if account.is_superuser %}<span class="badge badge-purple">Superuser</span>{% endif %}
+        {% if account.pk == request.user.pk %}<span class="badge badge-info">This is you</span>{% endif %}
+      </div>
+    </div>
+    <div class="profile-actions">
+      <a href="{% url 'accounts:user_update' account.pk %}" class="btn btn-primary">{% include "includes/icon.html" with name="edit" %} Edit account</a>
+      <a href="{% url 'accounts:user_list' %}" class="btn btn-secondary">{% include "includes/icon.html" with name="arrow-left" %} All users</a>
+    </div>
+  </div>
+  <dl class="detail-grid">
+    <div class="detail-item"><dt>Username</dt><dd>{{ account.username }}</dd></div>
+    <div class="detail-item"><dt>Email address</dt><dd>{{ account.email|default:"—" }}</dd></div>
+    <div class="detail-item"><dt>Phone</dt><dd>{{ account.phone|default:"—" }}</dd></div>
+    <div class="detail-item"><dt>Date joined</dt><dd>{{ account.date_joined|date:"d M Y, H:i" }}</dd></div>
+    <div class="detail-item"><dt>Last login</dt><dd>{{ account.last_login|date:"d M Y, H:i"|default:"Never" }}</dd></div>
+    <div class="detail-item"><dt>Linked employee</dt><dd>{% if account.employee %}<a href="{% url 'employees:employee_detail' account.employee.pk %}">{{ account.employee.employee_id }} – {{ account.employee.full_name }}</a>{% else %}Not linked{% endif %}</dd></div>
+  </dl>
+</div>
+
+<div class="card">
+  <div class="card-header with-border">
+    <div><h3 class="card-title">Recent activity by this user</h3><p class="card-subtitle">Latest 15 actions recorded in the audit trail</p></div>
+    <a href="{% url 'audit_log' %}?user={{ account.pk }}" class="btn btn-sm btn-secondary">Open in activity log</a>
+  </div>
+  <ul class="activity-list" style="padding-top: 12px;">
+    {% for log in activity %}
+    <li class="activity-item">
+      <span class="activity-dot {{ log.action_css }}"></span>
+      <div class="activity-body">
+        <p>{{ log.description|default:log.object_repr }}</p>
+        <small>{{ log.created_at|date:"d M Y, H:i" }}{% if log.ip_address %} · {{ log.ip_address }}{% endif %}</small>
+      </div>
+    </li>
+    {% empty %}
+    <li class="activity-item"><div class="activity-body"><p>No activity recorded for this user yet.</p></div></li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}

@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Database Backups · MARANIA 360{% endblock %}
+{% block page_heading %}Database Backups{% endblock %}
+{% block page_subtitle %}Create, download and manage consistent backups of the centralised MARANIA 360 database{% endblock %}
+
+{% block content %}
+<div class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="backups" %}</span>
+    <div class="stat-info"><div class="stat-label">Latest Backup</div><div class="stat-value" style="font-size: 17px;">{{ latest.modified|date:"d M Y, H:i"|default:"No backups yet" }}</div><div class="stat-meta">{% if latest %}{{ latest.size|filesizeformat }} · {{ latest.engine|title }}{% else %}Create your first backup below{% endif %}</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="layers" %}</span>
+    <div class="stat-info"><div class="stat-label">Stored Backups</div><div class="stat-value">{{ backups|length }}</div><div class="stat-meta">In the backup directory</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon amber">{% include "includes/icon.html" with name="clock" %}</span>
+    <div class="stat-info"><div class="stat-label">Retention</div><div class="stat-value">{{ retention_days }} <small>days</small></div><div class="stat-meta">Older backups are pruned automatically</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon purple">{% include "includes/icon.html" with name="shield" %}</span>
+    <div class="stat-info"><div class="stat-label">Access</div><div class="stat-value" style="font-size: 17px;">Administrator only</div><div class="stat-meta">Every backup action is written to the activity log</div></div>
+  </div>
+</div>
+
+<div class="section-head" style="margin-top: 0;">
+  <div><h2>Backup files</h2><p>PostgreSQL backups use <code>pg_dump</code> custom format; SQLite backups use the online backup API.</p></div>
+  <div class="btn-group">
+    <a href="{% url 'backup_list' %}" class="btn btn-secondary">{% include "includes/icon.html" with name="refresh" %} Refresh</a>
+    <form method="post" action="{% url 'backup_create' %}" style="margin:0;">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="backups" %} Create backup now</button>
+    </form>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom: 18px;">
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Backup File</th><th>Database</th><th class="text-right">Size</th><th>Created</th><th class="text-right">Actions</th></tr></thead>
+      <tbody>
+        {% for backup in backups %}
+        <tr>
+          <td><span class="cell-main mono" style="font-size: 12px;">{{ backup.name }}</span>{% if forloop.first %}<span class="badge badge-success" style="margin-left:6px;">Latest</span>{% endif %}</td>
+          <td><span class="badge badge-neutral">{{ backup.engine|title }}</span></td>
+          <td class="text-right">{{ backup.size|filesizeformat }}</td>
+          <td class="nowrap">{{ backup.modified|date:"d M Y, H:i" }}</td>
+          <td>
+            <div class="cell-actions">
+              <a href="{% url 'backup_download' backup.name %}" class="btn btn-sm btn-secondary">{% include "includes/icon.html" with name="download" %} Download</a>
+              <form method="post" action="{% url 'backup_delete' backup.name %}" onsubmit="return confirm('Delete backup {{ backup.name|escapejs }}? This cannot be undone.');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-icon btn-danger-ghost" title="Delete backup" aria-label="Delete backup {{ backup.name }}">{% include "includes/icon.html" with name="trash" %}</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="backups" %}</span><h3>No backups yet</h3><p>Create a backup now or schedule the <code>backup_db</code> management command to run automatically.</p><form method="post" action="{% url 'backup_create' %}">{% csrf_token %}<button type="submit" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="backups" %} Create first backup</button></form></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-header with-border"><div><h3 class="card-title">Automate backups</h3><p class="card-subtitle">Run the built-in management command on a schedule</p></div></div>
+    <div class="card-body">
+      <p class="small text-muted">Schedule this command to run daily (for example at 23:30) using Windows Task Scheduler or cron. Each run creates a timestamped backup and prunes files older than {{ retention_days }} days.</p>
+      <pre class="mono" style="margin: 10px 0 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap;">python manage.py backup_db</pre>
+      <p class="small text-muted" style="margin: 10px 0 0;">The command uses the same database credentials as the application. For PostgreSQL, ensure <code>pg_dump</code> is on PATH or set <code>PG_DUMP_PATH</code> in <code>.env</code>.</p>
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-header with-border"><div><h3 class="card-title">Backup location</h3><p class="card-subtitle">Configured through <code>BACKUP_DIR</code> in <code>.env</code></p></div></div>
+    <div class="card-body">
+      <div class="key-values" style="padding: 0;">
+        <div class="key-value"><span>Directory</span><div class="mono" style="font-size: 12px; overflow-wrap: anywhere;">{{ backup_dir }}</div></div>
+        <div class="key-value"><span>Retention policy</span><strong>{{ retention_days }} days</strong></div>
+        <div class="key-value"><span>Naming</span><div class="mono" style="font-size: 12px;">marania360_backup_&lt;engine&gt;_&lt;timestamp&gt;</div></div>
+        <div class="key-value"><span>Restore</span><div class="small">PostgreSQL: <code>pg_restore</code> · SQLite: replace the database file while the app is stopped</div></div>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}

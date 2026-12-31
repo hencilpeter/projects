@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% load report_extras %}
+{% block title %}Attendance · MARANIA 360{% endblock %}
+{% block page_heading %}Attendance{% endblock %}
+{% block page_subtitle %}{% if is_scoped %}Your personal attendance records{% else %}Daily attendance register, working hours and overtime{% endif %}{% endblock %}
+
+{% block content %}
+<div class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="check-circle" %}</span>
+    <div class="stat-info"><div class="stat-label">Present</div><div class="stat-value">{{ summary.present }}</div><div class="stat-meta">{{ summary.late }} late · {{ summary.half_day }} half day</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon red">{% include "includes/icon.html" with name="alert" %}</span>
+    <div class="stat-info"><div class="stat-label">Absent</div><div class="stat-value">{{ summary.absent }}</div><div class="stat-meta">{{ summary.records }} total attendance record{{ summary.records|pluralize }}</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon purple">{% include "includes/icon.html" with name="calendar" %}</span>
+    <div class="stat-info"><div class="stat-label">On Leave</div><div class="stat-value">{{ summary.on_leave }}</div><div class="stat-meta">Approved leave and absence entries</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="clock" %}</span>
+    <div class="stat-info"><div class="stat-label">Total Worked Hours</div><div class="stat-value">{{ summary.worked|cell }} <small>h</small></div><div class="stat-meta">{{ summary.overtime|cell }} h overtime in this filter</div></div>
+  </div>
+</div>
+
+<div class="filter-card">
+  <form method="get" class="filter-form" data-autosubmit>
+    <input type="hidden" name="filtered" value="1">
+    <div class="filter-group grow">
+      <label for="attSearch">Search</label>
+      <input id="attSearch" type="search" name="q" value="{{ filters.q }}" class="form-control" placeholder="Employee name, ID or remarks">
+    </div>
+    {% if not is_scoped %}
+    <div class="filter-group">
+      <label for="attDepartment">Department</label>
+      <select id="attDepartment" name="department" class="form-select">
+        <option value="">All departments</option>
+        {% for department in departments %}<option value="{{ department.pk }}" {% if filters.department == department.pk|stringformat:"s" %}selected{% endif %}>{{ department.name }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="filter-group">
+      <label for="attStatus">Status</label>
+      <select id="attStatus" name="status" class="form-select">
+        <option value="">All statuses</option>
+        {% for value, label in status_choices %}<option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-group narrow">
+      <label for="attFrom">From</label>
+      <input id="attFrom" type="date" name="date_from" value="{{ filters.date_from|date:'Y-m-d' }}" class="form-control">
+    </div>
+    <div class="filter-group narrow">
+      <label for="attTo">To</label>
+      <input id="attTo" type="date" name="date_to" value="{{ filters.date_to|date:'Y-m-d' }}" class="form-control">
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="filter" %} Filter</button>
+      <a href="{% url 'attendance:attendance_list' %}" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="section-head" style="margin-top: 0;">
+  <div><h2>{% if is_scoped %}My attendance records{% else %}Attendance register{% endif %}</h2><p>{{ summary.records }} record{{ summary.records|pluralize }} in the selected period</p></div>
+  <div class="btn-group">
+    {% if can_manage %}<a href="{% url 'attendance:attendance_bulk' %}" class="btn btn-secondary">{% include "includes/icon.html" with name="layers" %} Bulk entry</a>{% endif %}
+    <a href="{% url 'reports:report_home' %}?report=attendance" class="btn btn-secondary">{% include "includes/icon.html" with name="reports" %} Attendance report</a>
+    {% if can_manage %}<a href="{% url 'attendance:attendance_create' %}" class="btn btn-primary">{% include "includes/icon.html" with name="plus" %} Record attendance</a>{% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Date</th><th>Employee</th><th>Department</th><th>Status</th><th>Check In(s)</th><th>Check Out(s)</th><th class="text-right">Worked Hrs</th><th class="text-right">Overtime</th><th>Remarks</th>{% if can_manage %}<th class="text-right">Actions</th>{% endif %}</tr>
+      </thead>
+      <tbody>
+        {% for record in page_obj %}
+        <tr>
+          <td class="nowrap"><span class="cell-main">{{ record.date|date:"d M Y" }}</span><span class="cell-sub">{{ record.date|date:"l" }}</span></td>
+          <td>
+            {% if nav.employees %}<a class="cell-main" href="{% url 'employees:employee_detail' record.employee.pk %}">{{ record.employee.full_name }}</a>{% else %}<span class="cell-main">{{ record.employee.full_name }}</span>{% endif %}
+            <span class="cell-sub">{{ record.employee.employee_id }}</span>
+          </td>
+          <td>{{ record.employee.department.name }}</td>
+          <td>
+            <span class="badge badge-{{ record.status_css }}">{{ record.get_status_display }}</span>
+            {% if record.punch_count > 1 %}<span class="cell-sub">{{ record.punch_count }} intervals</span>{% endif %}
+          </td>
+          <td class="nowrap">
+            {% for punch in record.punches.all %}<span class="time-line">{{ punch.check_in|time:"H:i" }}</span>{% empty %}<span class="text-muted">—</span>{% endfor %}
+          </td>
+          <td class="nowrap">
+            {% for punch in record.punches.all %}<span class="time-line">{% if punch.check_out %}{{ punch.check_out|time:"H:i" }}{% else %}<span class="badge badge-warning">Open</span>{% endif %}</span>{% empty %}<span class="text-muted">—</span>{% endfor %}
+          </td>
+          <td class="text-right fw-600">{{ record.worked_hours|floatformat:2 }}</td>
+          <td class="text-right">{% if record.overtime_hours > 0 %}<span class="badge badge-warning">+{{ record.overtime_hours|floatformat:2 }} h</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td>{{ record.remarks|default:"—" }}</td>
+          {% if can_manage %}
+          <td>
+            <div class="cell-actions">
+              <a href="{% url 'attendance:attendance_update' record.pk %}" class="btn btn-icon btn-secondary" title="Edit attendance" aria-label="Edit attendance for {{ record.employee.full_name }}">{% include "includes/icon.html" with name="edit" %}</a>
+              {% if can_delete %}<a href="{% url 'attendance:attendance_delete' record.pk %}" class="btn btn-icon btn-danger-ghost" title="Delete attendance" aria-label="Delete attendance for {{ record.employee.full_name }}">{% include "includes/icon.html" with name="trash" %}</a>{% endif %}
+            </div>
+          </td>
+          {% endif %}
+        </tr>
+        {% empty %}
+        <tr><td colspan="{% if can_manage %}10{% else %}9{% endif %}">
+          <div class="empty-state">
+            <span class="empty-icon">{% include "includes/icon.html" with name="attendance" %}</span>
+            {% if is_scoped and not has_linked_employee %}
+            <h3>No employee record linked</h3><p>Your account is not linked to an employee record, so there is no attendance history to show. Contact an administrator.</p>
+            {% else %}
+            <h3>No attendance records found</h3><p>No attendance matches the selected filters and date range.</p>
+            {% if can_manage %}<a href="{% url 'attendance:attendance_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Record attendance</a>{% endif %}
+            {% endif %}
+          </div>
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "includes/pagination.html" %}
+</div>
+<div class="report-notes" style="margin-left:0; margin-right:0;">
+  <strong>How hours are calculated</strong>
+  <ul>
+    <li>Each employee has one attendance day with one or more check-in/check-out intervals. Worked hours for an interval = check-out minus check-in; a {{ break_hours }} hour unpaid break is deducted only when a single interval is longer than {{ break_threshold_hours }} hours. Gaps between intervals are already unpaid.</li>
+    <li>Daily worked hours = sum of all completed intervals. Overtime = daily worked hours above {{ standard_work_hours }} hours for Present and Late records. Half Day, On Leave and Absent records never accrue overtime.</li>
+    <li>Only the latest interval may be open (no check-out yet); it contributes zero hours until it is closed. Overnight intervals crossing midnight must be recorded as separate attendance days.</li>
+  </ul>
+</div>
+{% endblock %}

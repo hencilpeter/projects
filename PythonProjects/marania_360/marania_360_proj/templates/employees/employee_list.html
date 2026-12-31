@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Employees · MARANIA 360{% endblock %}
+{% block page_heading %}Employees{% endblock %}
+{% block page_subtitle %}Personal, employment and contact records for the Marania workforce{% endblock %}
+
+{% block content %}
+<div class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="employees" %}</span>
+    <div class="stat-info"><div class="stat-label">Total Employees</div><div class="stat-value">{{ total_employees }}</div><div class="stat-meta">All employment statuses</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon slate">{% include "includes/icon.html" with name="filter" %}</span>
+    <div class="stat-info"><div class="stat-label">Matching Filters</div><div class="stat-value">{{ filtered_total }}</div><div class="stat-meta">Search and department selection</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="check-circle" %}</span>
+    <div class="stat-info"><div class="stat-label">Active</div><div class="stat-value">{{ active_count }}</div><div class="stat-meta">Currently employed</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon amber">{% include "includes/icon.html" with name="clock" %}</span>
+    <div class="stat-info"><div class="stat-label">On Leave</div><div class="stat-value">{{ on_leave_count }}</div><div class="stat-meta">Employment status: On Leave</div></div>
+  </div>
+</div>
+
+<div class="filter-card">
+  <form method="get" class="filter-form" data-autosubmit>
+    <div class="filter-group grow">
+      <label for="empSearch">Search</label>
+      <input id="empSearch" type="search" name="q" value="{{ filters.q }}" class="form-control" placeholder="Name, employee ID, designation, phone or email">
+    </div>
+    <div class="filter-group">
+      <label for="empDepartment">Department</label>
+      <select id="empDepartment" name="department" class="form-select">
+        <option value="">All departments</option>
+        {% for department in departments %}<option value="{{ department.pk }}" {% if filters.department == department.pk|stringformat:"s" %}selected{% endif %}>{{ department.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-group">
+      <label for="empStatus">Status</label>
+      <select id="empStatus" name="status" class="form-select">
+        <option value="">All statuses</option>
+        {% for value, label in status_choices %}<option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="filter" %} Filter</button>
+      <a href="{% url 'employees:employee_list' %}" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="section-head" style="margin-top: 0;">
+  <div><h2>Employee directory</h2><p>{{ filtered_total }} record{{ filtered_total|pluralize }} matching your filters</p></div>
+  <div class="btn-group">
+    {% if request.user.is_admin_role %}<a href="{% url 'employees:department_list' %}" class="btn btn-secondary">{% include "includes/icon.html" with name="layers" %} Departments</a>{% endif %}
+    {% if request.user.is_admin_role or request.user.role == "SUPERVISOR" %}<a href="{% url 'employees:employee_create' %}" class="btn btn-primary">{% include "includes/icon.html" with name="plus" %} Add employee</a>{% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Employee</th><th>Department</th><th>Designation</th><th>Contact</th><th>Joining Date</th><th>Type</th><th>Status</th><th class="text-right">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for employee in page_obj %}
+        <tr>
+          <td>
+            <div style="display:flex; align-items:center; gap:9px;">
+              <span class="avatar avatar-sm">{{ employee.first_name|slice:":1"|upper }}{{ employee.last_name|slice:":1"|upper }}</span>
+              <span><a class="cell-main" href="{% url 'employees:employee_detail' employee.pk %}">{{ employee.full_name }}</a><span class="cell-sub">{{ employee.employee_id }}</span></span>
+            </div>
+          </td>
+          <td>{{ employee.department.name }}</td>
+          <td>{{ employee.designation }}</td>
+          <td><span class="cell-main" style="font-weight:500;">{{ employee.phone }}</span><span class="cell-sub">{{ employee.email|default:"No email" }}</span></td>
+          <td class="nowrap">{{ employee.joining_date|date:"d M Y" }}</td>
+          <td><span class="small text-muted">{{ employee.get_employment_type_display }}</span></td>
+          <td><span class="badge badge-{{ employee.status_css }}">{{ employee.get_status_display }}</span></td>
+          <td>
+            <div class="cell-actions">
+              <a href="{% url 'employees:employee_detail' employee.pk %}" class="btn btn-icon btn-secondary" title="View employee" aria-label="View {{ employee.full_name }}">{% include "includes/icon.html" with name="eye" %}</a>
+              {% if request.user.is_admin_role or request.user.role == "SUPERVISOR" %}
+              <a href="{% url 'employees:employee_update' employee.pk %}" class="btn btn-icon btn-secondary" title="Edit employee" aria-label="Edit {{ employee.full_name }}">{% include "includes/icon.html" with name="edit" %}</a>
+              {% endif %}
+              {% if request.user.is_admin_role %}
+              <a href="{% url 'employees:employee_delete' employee.pk %}" class="btn btn-icon btn-danger-ghost" title="Delete employee" aria-label="Delete {{ employee.full_name }}">{% include "includes/icon.html" with name="trash" %}</a>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="employees" %}</span><h3>No employees found</h3><p>Try changing your search or filters{% if request.user.is_admin_role or request.user.role == "SUPERVISOR" %}, or add a new employee.{% else %}.{% endif %}</p>{% if request.user.is_admin_role or request.user.role == "SUPERVISOR" %}<a href="{% url 'employees:employee_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Add employee</a>{% endif %}</div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "includes/pagination.html" %}
+</div>
+{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ form_title }} · MARANIA 360{% endblock %}
+{% block page_heading %}{{ form_title }}{% endblock %}
+{% block page_subtitle %}{{ form_subtitle }}{% endblock %}
+
+{% block content %}
+<div class="form-page">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="card form-card">
+      <div class="form-head"><h2>{{ form_title }}</h2><p>{{ form_subtitle }}</p></div>
+      <div class="form-body">
+        {% if request.user.is_admin_role or request.user.role != "OPERATOR" %}
+        <div class="form-note">
+          <span>{% include "includes/icon.html" with name="info" %}</span>
+          <span>Only one operation record is allowed per machine, date and shift. Operating hours plus downtime hours cannot exceed <strong>24 hours</strong>. Start and end times are optional; enter both or leave both blank. Future dates are not accepted.</span>
+        </div>
+        {% else %}
+        <div class="form-note">
+          <span>{% include "includes/icon.html" with name="info" %}</span>
+          <span>You are recording an operation as <strong>{{ request.user.employee.full_name }} ({{ request.user.employee.employee_id }})</strong>. Only machines actively assigned to you are listed. One record is allowed per machine, date and shift; operating plus downtime hours cannot exceed 24.</span>
+        </div>
+        {% endif %}
+        {% include "includes/form_fields.html" %}
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="check" %} {% if object %}Save changes{% else %}Save operation{% endif %}</button>
+        <a href="{% url 'machines:operation_list' %}" class="btn btn-secondary">Cancel</a>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}

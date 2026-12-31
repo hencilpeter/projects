@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}{{ form_title }} · MARANIA 360{% endblock %}
+{% block page_heading %}{{ form_title }}{% endblock %}
+{% block page_subtitle %}{{ form_subtitle }}{% endblock %}
+
+{% block content %}
+<div class="form-page">
+  <form method="post" novalidate data-attendance-form{% if not object %} data-lookup-url="{% url 'attendance:attendance_lookup' %}"{% endif %}>
+    {% csrf_token %}
+    <div class="card form-card">
+      <div class="form-head">
+        <h2>{{ form_title }}</h2>
+        <p>{{ form_subtitle }}</p>
+      </div>
+      <div class="form-body">
+        <div class="form-note">
+          <span>{% include "includes/icon.html" with name="info" %}</span>
+          <span>
+            <strong>Calculation rules:</strong> one attendance day per employee per date, with one or more check-in/check-out intervals. Each interval deducts a {{ break_hours }} hour unpaid break only when that interval is longer than {{ break_threshold_hours }} hours; gaps between intervals are already unpaid. Daily worked hours = sum of all intervals, and overtime starts above {{ standard_work_hours }} hours for Present and Late records. Selecting <strong>Absent</strong> or <strong>On Leave</strong> removes all intervals when saved.
+          </span>
+        </div>
+        {% include "includes/form_fields.html" %}
+
+        <div class="punch-section" data-punch-formset>
+          <datalist id="timeOptions">
+            {% for option in time_options %}<option value="{{ option }}"></option>{% endfor %}
+          </datalist>
+          <div class="punch-head">
+            <div>
+              <h3 class="section-title">Check-in / check-out intervals</h3>
+              <p class="section-subtitle">Add one row for a single shift, or several rows when the employee checks in and out more than once in the day.</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-secondary js-punch-add" data-add-punch>
+              {% include "includes/icon.html" with name="plus" %} Add interval
+            </button>
+          </div>
+
+          {{ formset.management_form }}
+          {% for error in formset.non_form_errors %}
+          <div class="alert alert-error">
+            <span class="alert-icon">{% include "includes/icon.html" with name="alert" %}</span>
+            <span class="alert-text">{{ error }}</span>
+          </div>
+          {% endfor %}
+
+          <div class="punch-rows" data-punch-rows>
+            {% for pform in formset %}
+            <div class="punch-row" data-punch-row>
+              <span class="punch-index" data-punch-index>{{ forloop.counter }}</span>
+              <div class="punch-field">
+                <label class="form-label" for="{{ pform.check_in.id_for_label }}">Check-in</label>
+                {% for hidden in pform.hidden_fields %}{{ hidden }}{% endfor %}
+                {{ pform.check_in }}
+                {% for error in pform.check_in.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+              </div>
+              <div class="punch-field">
+                <label class="form-label" for="{{ pform.check_out.id_for_label }}">Check-out <span class="text-muted small">(leave blank if still working)</span></label>
+                {{ pform.check_out }}
+                {% for error in pform.check_out.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+              </div>
+              <div class="punch-actions">
+                <span class="interval-hours" data-interval-hours>—</span>
+                <label class="punch-delete">{{ pform.DELETE }} <span>Remove</span></label>
+                <button type="button" class="btn btn-icon btn-danger-ghost" data-remove-punch title="Remove interval" aria-label="Remove interval">
+                  {% include "includes/icon.html" with name="trash" %}
+                </button>
+              </div>
+              {% for error in pform.non_field_errors %}<div class="field-error punch-row-error">{{ error }}</div>{% endfor %}
+            </div>
+            {% endfor %}
+          </div>
+
+          <div class="hours-summary" data-hours-summary data-break-hours="{{ break_hours }}" data-break-threshold="{{ break_threshold_hours }}" data-standard-hours="{{ standard_work_hours }}">
+            <div class="hours-tile">
+              <span>Worked hours</span>
+              <strong data-worked-total>{{ object.worked_hours|default:"0.00" }}</strong>
+            </div>
+            <div class="hours-tile">
+              <span>Overtime</span>
+              <strong data-overtime-total>{{ object.overtime_hours|default:"0.00" }}</strong>
+            </div>
+            <div class="hours-tile muted">
+              <span>Standard day</span>
+              <strong>{{ standard_work_hours }} h</strong>
+            </div>
+            <p class="hours-note">Updates as you type. Worked hours add up every interval; overtime is the amount above the standard day for Present and Late records.</p>
+          </div>
+
+          <div class="form-note neutral punch-hint">
+            <span>{% include "includes/icon.html" with name="clock" %}</span>
+            <span>
+              <strong>Quick entry:</strong> type <strong>9</strong> or <strong>930</strong> for 09:30, <strong>2pm</strong> for 14:00, or pick from the suggestions. Use the arrow keys or the <strong>−15 / +15</strong> buttons to adjust, and <strong>Now</strong> for the current time.
+              Examples: <strong>09:00–18:00</strong> (one interval) or <strong>09:00–13:00 and 14:00–18:00</strong> (two intervals). Leave check-out blank only for the latest interval while the employee is still working.
+            </span>
+          </div>
+        </div>
+
+        <template id="punchEmptyTemplate">
+          <div class="punch-row" data-punch-row>
+            <span class="punch-index" data-punch-index></span>
+            <div class="punch-field">
+              <label class="form-label" for="{{ formset.empty_form.check_in.id_for_label }}">Check-in</label>
+              {% for hidden in formset.empty_form.hidden_fields %}{{ hidden }}{% endfor %}
+              {{ formset.empty_form.check_in }}
+            </div>
+            <div class="punch-field">
+              <label class="form-label" for="{{ formset.empty_form.check_out.id_for_label }}">Check-out <span class="text-muted small">(leave blank if still working)</span></label>
+              {{ formset.empty_form.check_out }}
+            </div>
+            <div class="punch-actions">
+              <span class="interval-hours" data-interval-hours>—</span>
+              <label class="punch-delete">{{ formset.empty_form.DELETE }} <span>Remove</span></label>
+              <button type="button" class="btn btn-icon btn-danger-ghost" data-remove-punch title="Remove interval" aria-label="Remove interval">
+                {% include "includes/icon.html" with name="trash" %}
+              </button>
+            </div>
+          </div>
+        </template>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="check" %} {% if object %}Save changes{% else %}Save attendance{% endif %}</button>
+        <a href="{% url 'attendance:attendance_list' %}" class="btn btn-secondary">Cancel</a>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}{% if activity.lot_number %}{{ activity.lot_number }}{% else %}Mending #{{ activity.pk }}{% endif %} · Mending · MARANIA 360{% endblock %}
+{% block page_heading %}Mending details{% endblock %}
+{% block page_subtitle %}{% if activity.lot_number %}{{ activity.lot_number }} · {% endif %}{{ activity.work_date|date:"d M Y" }} · {{ activity.assigned_to.full_name }}{% endblock %}
+
+{% block content %}
+<div class="card" style="margin-bottom: 18px;">
+  <div class="profile-head">
+    <span class="stat-icon" style="width: 56px; height: 56px; border-radius: 14px; flex: 0 0 auto;">{% include "includes/icon.html" with name="mending" %}</span>
+    <div class="profile-head-main">
+      <h2>{% if activity.lot_number %}{{ activity.lot_number }}{% else %}Mending activity #{{ activity.pk }}{% endif %}</h2>
+      <p class="profile-sub">{{ activity.description|truncatechars:130 }}</p>
+      <div class="profile-tags">
+        <span class="badge badge-{{ activity.status_css }}">{{ activity.get_status_display }}</span>
+        <span class="badge badge-neutral">Assigned to {{ activity.assigned_to.full_name }}</span>
+        <span class="badge badge-info">{{ activity.quantity_completed }} / {{ activity.quantity_assigned }} units</span>
+      </div>
+    </div>
+    <div class="profile-actions">
+      {% if activity.status == "PENDING" %}
+      <form method="post" action="{% url 'mending:mending_start' activity.pk %}">
+        {% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
+        <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="play" %} Start work</button>
+      </form>
+      {% endif %}
+      {% if activity.status == "PENDING" or activity.status == "IN_PROGRESS" %}
+      <form method="post" action="{% url 'mending:mending_complete' activity.pk %}" onsubmit="return confirm('Mark this mending work as completed?');">
+        {% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
+        <button type="submit" class="btn btn-primary" style="background: linear-gradient(135deg, #16a34a, #15803d); box-shadow: 0 4px 12px rgba(22, 163, 74, 0.22);">{% include "includes/icon.html" with name="check" %} Mark completed</button>
+      </form>
+      {% endif %}
+      <a href="{% url 'mending:mending_update' activity.pk %}" class="btn btn-secondary">{% include "includes/icon.html" with name="edit" %} Edit</a>
+      <a href="{% url 'mending:mending_delete' activity.pk %}" class="btn btn-secondary" style="color: var(--red-600);">{% include "includes/icon.html" with name="trash" %} Delete</a>
+      <a href="{% url 'mending:mending_list' %}" class="btn btn-secondary">{% include "includes/icon.html" with name="arrow-left" %} All mending</a>
+    </div>
+  </div>
+  <dl class="detail-grid">
+    <div class="detail-item"><dt>Work date</dt><dd>{{ activity.work_date|date:"d M Y" }}</dd></div>
+    <div class="detail-item"><dt>Lot / reference</dt><dd>{{ activity.lot_number|default:"—" }}</dd></div>
+    <div class="detail-item"><dt>Assigned to</dt><dd><a href="{% url 'employees:employee_detail' activity.assigned_to.pk %}">{{ activity.assigned_to.employee_id }} – {{ activity.assigned_to.full_name }}</a></dd></div>
+    <div class="detail-item"><dt>Quantity assigned</dt><dd>{{ activity.quantity_assigned }}</dd></div>
+    <div class="detail-item"><dt>Quantity completed</dt><dd>{{ activity.quantity_completed }}</dd></div>
+    <div class="detail-item"><dt>Status</dt><dd><span class="badge badge-{{ activity.status_css }}">{{ activity.get_status_display }}</span></dd></div>
+    <div class="detail-item"><dt>Started at</dt><dd>{{ activity.started_at|date:"d M Y, H:i"|default:"—" }}</dd></div>
+    <div class="detail-item"><dt>Completed at</dt><dd>{{ activity.completed_at|date:"d M Y, H:i"|default:"—" }}</dd></div>
+    <div class="detail-item"><dt>Time to complete</dt><dd>{{ activity.duration_display }}</dd></div>
+    <div class="detail-item"><dt>Created by</dt><dd>{{ activity.created_by.display_name|default:"—" }}</dd></div>
+    <div class="detail-item"><dt>Created at</dt><dd>{{ activity.created_at|date:"d M Y, H:i" }}</dd></div>
+    <div class="detail-item"><dt>Last updated</dt><dd>{{ activity.updated_at|date:"d M Y, H:i" }}</dd></div>
+  </dl>
+</div>
+
+<div class="grid-2" style="margin-bottom: 18px;">
+  <section class="card">
+    <div class="card-header with-border"><div><h3 class="card-title">Mending work description</h3></div></div>
+    <div class="card-body"><p class="desc-block">{{ activity.description }}</p></div>
+  </section>
+  <section class="card">
+    <div class="card-header with-border"><div><h3 class="card-title">Notes &amp; remarks</h3><p class="card-subtitle">Progress notes, inspection remarks and follow-up</p></div></div>
+    <div class="card-body">{% if activity.notes %}<p class="desc-block">{{ activity.notes }}</p>{% else %}<p class="text-muted" style="margin:0;">No notes have been added for this activity.</p>{% endif %}</div>
+  </section>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-header with-border"><div><h3 class="card-title">Progress</h3><p class="card-subtitle">Key milestones for this mending job</p></div></div>
+    <div style="padding: 16px 20px 18px;">
+      <ul class="timeline">
+        <li>
+          <span class="timeline-time">{{ activity.created_at|date:"d M Y, H:i" }}</span>
+          <p><strong>Work assigned</strong> — {{ activity.quantity_assigned }} unit{{ activity.quantity_assigned|pluralize }} assigned to {{ activity.assigned_to.full_name }}.</p>
+        </li>
+        {% if activity.started_at %}
+        <li>
+          <span class="timeline-time">{{ activity.started_at|date:"d M Y, H:i" }}</span>
+          <p><strong>Work started</strong> — mending work began.</p>
+        </li>
+        {% endif %}
+        {% if activity.completed_at %}
+        <li>
+          <span class="timeline-time">{{ activity.completed_at|date:"d M Y, H:i" }}</span>
+          <p><strong>Work completed</strong> — {{ activity.quantity_completed }} of {{ activity.quantity_assigned }} units completed in {{ activity.duration_display }}.</p>
+        </li>
+        {% elif activity.status == "CANCELLED" %}
+        <li>
+          <span class="timeline-time">{{ activity.updated_at|date:"d M Y, H:i" }}</span>
+          <p><strong>Work cancelled</strong> — this mending job will not be completed.</p>
+        </li>
+        {% elif activity.status == "IN_PROGRESS" %}
+        <li>
+          <span class="timeline-time">In progress</span>
+          <p><strong>Work underway</strong> — {{ activity.quantity_completed }} of {{ activity.quantity_assigned }} units completed so far.</p>
+        </li>
+        {% else %}
+        <li>
+          <span class="timeline-time">Awaiting start</span>
+          <p><strong>Pending</strong> — work has not started yet.</p>
+        </li>
+        {% endif %}
+      </ul>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header with-border"><div><h3 class="card-title">Record history</h3><p class="card-subtitle">Changes made to this mending activity</p></div></div>
+    <div style="padding: 16px 20px 18px;">
+      {% if history %}
+      <ul class="timeline">
+        {% for log in history %}
+        <li>
+          <span class="timeline-time">{{ log.created_at|date:"d M Y, H:i" }} · {{ log.user.display_name|default:"System" }}</span>
+          <p>{{ log.description }}</p>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="text-muted" style="margin:0; font-size:12.5px;">No history has been recorded for this activity.</p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

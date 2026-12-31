@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{{ form_title }} · MARANIA 360{% endblock %}
+{% block page_heading %}{{ form_title }}{% endblock %}
+{% block page_subtitle %}{{ form_subtitle }}{% endblock %}
+
+{% block content %}
+<div class="form-page">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="card form-card">
+      <div class="form-head">
+        <h2>{{ form_title }}</h2>
+        <p>{{ form_subtitle }}</p>
+      </div>
+      <div class="form-body">
+        {% if editing_user %}
+        <div class="alert alert-info" style="margin-bottom: 16px;">
+          <span class="alert-icon">{% include "includes/icon.html" with name="info" %}</span>
+          <span class="alert-text">Editing <strong>@{{ editing_user.username }}</strong>{% if editing_user.pk == request.user.pk %} (your own account){% endif %}. Leave the password fields blank to keep the current password.</span>
+        </div>
+        {% endif %}
+        {% include "includes/form_fields.html" %}
+        <div class="form-note neutral" style="margin-top: 16px;">
+          <span>{% include "includes/icon.html" with name="shield" %}</span>
+          <span><strong>Role permissions:</strong> Administrator — full access including users, activity log and backups. Supervisor — employees, attendance, machines, assignments, operations, bobbins, mending and all reports. Machine Operator — assigned machines and their operation records, plus own attendance. Staff — employee information, attendance and attendance reports.</span>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="check" %} {% if editing_user %}Save changes{% else %}Create user{% endif %}</button>
+        <a href="{% url 'accounts:user_list' %}" class="btn btn-secondary">Cancel</a>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}

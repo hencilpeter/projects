@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Page not found · MARANIA 360{% endblock %}
+{% block page_heading %}Page not found{% endblock %}
+{% block page_subtitle %}The page you requested does not exist or is no longer available.{% endblock %}
+
+{% block content %}
+<div class="card confirm-card">
+  <div class="confirm-icon" style="background: var(--blue-50); color: var(--blue-700); border-color: #bfdbfe;">{% include "includes/icon.html" with name="search" %}</div>
+  <h2>We couldn't find that page</h2>
+  <p class="confirm-message">Check the address, or use the navigation to return to a section you have access to.</p>
+  <div class="confirm-actions">
+    <a href="{% url 'dashboard' %}" class="btn btn-primary">{% include "includes/icon.html" with name="dashboard" %} Back to dashboard</a>
+  </div>
+</div>
+{% endblock %}

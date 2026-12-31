@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% load report_extras %}
+{% block title %}{{ machine.machine_number }} · Machines · MARANIA 360{% endblock %}
+{% block page_heading %}Machine details{% endblock %}
+{% block page_subtitle %}{{ machine.machine_number }} · {{ machine.name }} · {{ machine.machine_type }}{% endblock %}
+
+{% block content %}
+<div class="card" style="margin-bottom: 18px;">
+  <div class="profile-head">
+    <span class="stat-icon" style="width: 56px; height: 56px; border-radius: 14px; flex: 0 0 auto;">{% include "includes/icon.html" with name="machines" %}</span>
+    <div class="profile-head-main">
+      <h2>{{ machine.machine_number }} · {{ machine.name }}</h2>
+      <p class="profile-sub">{{ machine.machine_type }}{% if machine.location %} · {{ machine.location }}{% endif %}{% if machine.manufacturer %} · {{ machine.manufacturer }}{% endif %}</p>
+      <div class="profile-tags">
+        <span class="badge badge-{{ machine.status_css }}">{{ machine.get_status_display }}</span>
+        {% if machine.model_number %}<span class="badge badge-neutral">Model {{ machine.model_number }}</span>{% endif %}
+        <span class="badge badge-neutral">Capacity {{ machine.capacity_per_hour|floatformat:2 }} / hr</span>
+      </div>
+    </div>
+    <div class="profile-actions">
+      <a href="{% url 'machines:operation_create' %}" class="btn btn-primary">{% include "includes/icon.html" with name="plus" %} Record operation</a>
+      {% if can_manage %}<a href="{% url 'machines:machine_update' machine.pk %}" class="btn btn-secondary">{% include "includes/icon.html" with name="edit" %} Edit</a>{% endif %}
+      {% if is_admin %}<a href="{% url 'machines:machine_delete' machine.pk %}" class="btn btn-secondary" style="color: var(--red-600);">{% include "includes/icon.html" with name="trash" %} Delete</a>{% endif %}
+      <a href="{% url 'machines:machine_list' %}" class="btn btn-secondary">{% include "includes/icon.html" with name="arrow-left" %} {% if is_operator %}My machines{% else %}All machines{% endif %}</a>
+    </div>
+  </div>
+  <dl class="detail-grid">
+    <div class="detail-item"><dt>Machine number</dt><dd>{{ machine.machine_number }}</dd></div>
+    <div class="detail-item"><dt>Machine name</dt><dd>{{ machine.name }}</dd></div>
+    <div class="detail-item"><dt>Machine type</dt><dd>{{ machine.machine_type }}</dd></div>
+    <div class="detail-item"><dt>Manufacturer</dt><dd>{{ machine.manufacturer|default:"—" }}</dd></div>
+    <div class="detail-item"><dt>Model number</dt><dd>{{ machine.model_number|default:"—" }}</dd></div>
+    <div class="detail-item"><dt>Location</dt><dd>{{ machine.location|default:"—" }}</dd></div>
+    <div class="detail-item"><dt>Capacity per hour</dt><dd>{{ machine.capacity_per_hour|floatformat:2 }} units</dd></div>
+    <div class="detail-item"><dt>Installation date</dt><dd>{{ machine.installation_date|date:"d M Y"|default:"—" }}</dd></div>
+    <div class="detail-item"><dt>Operating status</dt><dd><span class="badge badge-{{ machine.status_css }}">{{ machine.get_status_display }}</span></dd></div>
+  </dl>
+  {% if machine.notes %}<div style="padding: 0 20px 18px;"><div class="report-notes" style="margin: 0;"><strong>Notes</strong><p class="desc-block">{{ machine.notes }}</p></div></div>{% endif %}
+</div>
+
+<div class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="activity" %}</span>
+    <div class="stat-info"><div class="stat-label">Operating Hours · 30 days</div><div class="stat-value">{{ totals.operating|floatformat:2 }} <small>h</small></div><div class="stat-meta">{{ totals.utilisation_pct }}% of {{ totals.available_hours|floatformat:0 }} available hours</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon red">{% include "includes/icon.html" with name="alert" %}</span>
+    <div class="stat-info"><div class="stat-label">Downtime · 30 days</div><div class="stat-value">{{ totals.downtime|floatformat:2 }} <small>h</small></div><div class="stat-meta">{{ totals.downtime_pct }}% of available hours</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="operations" %}</span>
+    <div class="stat-info">
+      <div class="stat-label">Production Output · 30 days</div>
+      <div class="stat-value" style="font-size: 19px;">
+        {% for o in totals.output_by_unit %}{{ o.total|floatformat:2 }} <small>{{ o.output_unit|title }}</small>{% if not forloop.last %}<br>{% endif %}{% empty %}0{% endfor %}
+      </div>
+      <div class="stat-meta">Grouped by output unit</div>
+    </div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon purple">{% include "includes/icon.html" with name="clipboard" %}</span>
+    <div class="stat-info"><div class="stat-label">Operations Logged</div><div class="stat-value">{{ totals.operations }}</div><div class="stat-meta">{{ period_start|date:"d M" }} – {{ period_end|date:"d M Y" }}</div></div>
+  </div>
+</div>
+
+<div class="grid-2" style="margin-bottom: 18px;">
+  <section class="card">
+    <div class="card-header with-border">
+      <div><h3 class="card-title">Current operators</h3><p class="card-subtitle">Active assignments in force today</p></div>
+      {% if can_manage %}<a href="{% url 'machines:assignment_create' %}" class="btn btn-sm btn-secondary">{% include "includes/icon.html" with name="plus" %} Assign</a>{% endif %}
+    </div>
+    <div class="table-wrap">
+      <table class="table compact">
+        <thead><tr><th>Operator</th><th>Shift</th><th>Since</th><th>Ends</th></tr></thead>
+        <tbody>
+          {% for assignment in current_assignments %}
+          <tr>
+            <td><span class="cell-main">{{ assignment.operator.full_name }}</span><span class="cell-sub">{{ assignment.operator.employee_id }} · {{ assignment.operator.designation }}</span></td>
+            <td><span class="badge badge-info">{{ assignment.get_shift_display }}</span></td>
+            <td class="nowrap">{{ assignment.assigned_date|date:"d M Y" }}</td>
+            <td class="nowrap">{% if assignment.end_date %}{{ assignment.end_date|date:"d M Y" }}{% else %}<span class="badge badge-success">Ongoing</span>{% endif %}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4"><div class="empty-state" style="padding: 24px 12px;"><p style="margin:0;">No operator is currently assigned to this machine.</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header with-border">
+      <div><h3 class="card-title">Assignment history</h3><p class="card-subtitle">Recent assignments for this machine</p></div>
+      {% if can_manage %}<a href="{% url 'machines:assignment_list' %}?q={{ machine.machine_number }}&status=all&filtered=1" class="btn btn-sm btn-secondary">All assignments</a>{% endif %}
+    </div>
+    <div class="table-wrap">
+      <table class="table compact">
+        <thead><tr><th>Operator</th><th>Shift</th><th>Period</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for assignment in assignment_history %}
+          <tr>
+            <td><span class="cell-main">{{ assignment.operator.full_name }}</span><span class="cell-sub">{{ assignment.operator.employee_id }}</span></td>
+            <td>{{ assignment.get_shift_display }}</td>
+            <td class="nowrap">{{ assignment.assigned_date|date:"d M Y" }} – {% if assignment.end_date %}{{ assignment.end_date|date:"d M Y" }}{% else %}Ongoing{% endif %}</td>
+            <td><span class="badge badge-{{ assignment.status_css }}">{{ assignment.status_label }}</span></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4"><div class="empty-state" style="padding: 24px 12px;"><p style="margin:0;">No assignment history yet.</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-header with-border">
+    <div><h3 class="card-title">Recent machine operations</h3><p class="card-subtitle">Latest 12 operation records for this machine</p></div>
+    <a href="{% url 'machines:operation_list' %}?machine={{ machine.pk }}&filtered=1" class="btn btn-sm btn-secondary">View all operations</a>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Date</th><th>Shift</th><th>Operator</th><th class="text-right">Operating Hrs</th><th class="text-right">Downtime Hrs</th><th class="text-right">Output</th><th>Remarks</th></tr></thead>
+      <tbody>
+        {% for op in recent_operations %}
+        <tr>
+          <td class="nowrap">{{ op.date|date:"d M Y" }}</td>
+          <td><span class="badge badge-{{ op.shift_css }}">{{ op.get_shift_display }}</span></td>
+          <td><span class="cell-main">{{ op.operator.full_name }}</span><span class="cell-sub">{{ op.operator.employee_id }}</span></td>
+          <td class="text-right">{{ op.operating_hours|floatformat:2 }}</td>
+          <td class="text-right">{{ op.downtime_hours|floatformat:2 }}</td>
+          <td class="text-right">{{ op.production_output|floatformat:2 }} <span class="text-muted small">{{ op.get_output_unit_display }}</span></td>
+          <td>{{ op.remarks|default:"—" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="operations" %}</span><h3>No operations recorded</h3><p>Use “Record operation” to log this machine's first operating hours and output.</p><a href="{% url 'machines:operation_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Record operation</a></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

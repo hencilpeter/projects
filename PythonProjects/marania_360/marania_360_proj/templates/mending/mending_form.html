@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ form_title }} · MARANIA 360{% endblock %}
+{% block page_heading %}{{ form_title }}{% endblock %}
+{% block page_subtitle %}{{ form_subtitle }}{% endblock %}
+
+{% block content %}
+<div class="form-page">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="card form-card">
+      <div class="form-head"><h2>{{ form_title }}</h2><p>{{ form_subtitle }}</p></div>
+      <div class="form-body">
+        <div class="form-note">
+          <span>{% include "includes/icon.html" with name="info" %}</span>
+          <span>
+            <strong>Status rules:</strong> <em>Pending</em> clears start/completion times and completed quantity. <em>In Progress</em> sets the start time automatically if blank (partial quantity allowed). <em>Completed</em> fills the completion time and, when completed quantity is left at 0, closes the full assigned quantity — quantity completed must equal quantity assigned. <em>Cancelled</em> clears the completion time.
+          </span>
+        </div>
+        {% include "includes/form_fields.html" %}
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="check" %} {% if object %}Save changes{% else %}Create mending activity{% endif %}</button>
+        <a href="{% if object %}{% url 'mending:mending_detail' object.pk %}{% else %}{% url 'mending:mending_list' %}{% endif %}" class="btn btn-secondary">Cancel</a>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}

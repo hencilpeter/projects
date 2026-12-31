@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}My profile · MARANIA 360{% endblock %}
+{% block page_heading %}My profile{% endblock %}
+{% block page_subtitle %}Manage your personal details and password{% endblock %}
+
+{% block content %}
+<div class="grid-2-1">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="card form-card">
+      <div class="form-head">
+        <h2>Account details</h2>
+        <p>Signed in as <strong>@{{ request.user.username }}</strong> · {{ request.user.get_role_display }}</p>
+      </div>
+      <div class="form-body">
+        {% include "includes/form_fields.html" %}
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="check" %} Save profile</button>
+        <a href="{% url 'accounts:password_change' %}" class="btn btn-secondary">{% include "includes/icon.html" with name="lock" %} Change password</a>
+      </div>
+    </div>
+  </form>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card-header">
+        <div><h3 class="card-title">Your account</h3><p class="card-subtitle">Role and access summary</p></div>
+      </div>
+      <div class="key-values">
+        <div class="key-value"><span>Username</span><strong>{{ request.user.username }}</strong></div>
+        <div class="key-value"><span>Role</span><div><span class="badge badge-{{ request.user.role_css }}">{{ request.user.get_role_display }}</span></div></div>
+        <div class="key-value"><span>Linked employee</span><strong>{% if request.user.employee %}{{ request.user.employee.employee_id }} – {{ request.user.employee.full_name }}{% else %}Not linked{% endif %}</strong></div>
+        <div class="key-value"><span>Last login</span><strong>{{ request.user.last_login|date:"d M Y, H:i"|default:"—" }}</strong></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div><h3 class="card-title">Your recent activity</h3><p class="card-subtitle">Last 8 recorded actions</p></div>
+      </div>
+      <ul class="activity-list" style="padding-top: 8px;">
+        {% for log in activity %}
+        <li class="activity-item">
+          <span class="activity-dot {{ log.action_css }}"></span>
+          <div class="activity-body"><p>{{ log.description|default:log.object_repr }}</p><small>{{ log.created_at|date:"d M Y, H:i" }}</small></div>
+        </li>
+        {% empty %}
+        <li class="activity-item"><div class="activity-body"><p>No activity yet.</p></div></li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

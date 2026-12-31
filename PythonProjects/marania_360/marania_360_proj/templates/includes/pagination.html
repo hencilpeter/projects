@@ -1,0 +1,29 @@
+{% load ui %}
+{% if page_obj.paginator.num_pages > 1 %}
+<div class="pagination-bar">
+  <span class="pagination-info">
+    Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }} result{{ page_obj.paginator.count|pluralize }}
+  </span>
+  <nav class="pagination" aria-label="Pagination">
+    {% if page_obj.has_previous %}
+      <a class="page-link" href="?{% query_transform page=page_obj.previous_page_number %}" aria-label="Previous page">{% include "includes/icon.html" with name="chevron-left" %}</a>
+    {% else %}
+      <span class="page-link disabled" aria-hidden="true">{% include "includes/icon.html" with name="chevron-left" %}</span>
+    {% endif %}
+    {% for num in page_obj.paginator.get_elided_page_range %}
+      {% if num == page_obj.paginator.ELLIPSIS %}
+        <span class="page-ellipsis">{{ num }}</span>
+      {% elif num == page_obj.number %}
+        <span class="page-link active" aria-current="page">{{ num }}</span>
+      {% else %}
+        <a class="page-link" href="?{% query_transform page=num %}">{{ num }}</a>
+      {% endif %}
+    {% endfor %}
+    {% if page_obj.has_next %}
+      <a class="page-link" href="?{% query_transform page=page_obj.next_page_number %}" aria-label="Next page">{% include "includes/icon.html" with name="chevron-right" %}</a>
+    {% else %}
+      <span class="page-link disabled" aria-hidden="true">{% include "includes/icon.html" with name="chevron-right" %}</span>
+    {% endif %}
+  </nav>
+</div>
+{% endif %}

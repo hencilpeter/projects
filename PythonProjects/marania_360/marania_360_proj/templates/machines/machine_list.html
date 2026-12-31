@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}{% if is_operator %}My Machines{% else %}Machine Register{% endif %} · MARANIA 360{% endblock %}
+{% block page_heading %}{% if is_operator %}My Machines{% else %}Machine Register{% endif %}{% endblock %}
+{% block page_subtitle %}{% if is_operator %}Machines currently assigned to you and their operating status{% else %}Machine master data, operating status and current operator assignments{% endif %}{% endblock %}
+
+{% block content %}
+<div class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="machines" %}</span>
+    <div class="stat-info"><div class="stat-label">{% if is_operator %}Assigned Machines{% else %}Total Machines{% endif %}</div><div class="stat-value">{{ stats.total }}</div><div class="stat-meta">{{ stats.idle }} idle / standby</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="check-circle" %}</span>
+    <div class="stat-info"><div class="stat-label">Operational</div><div class="stat-value">{{ stats.operational }}</div><div class="stat-meta">Available for production</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon amber">{% include "includes/icon.html" with name="tool" %}</span>
+    <div class="stat-info"><div class="stat-label">Under Maintenance</div><div class="stat-value">{{ stats.maintenance }}</div><div class="stat-meta">Scheduled or unscheduled service</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon red">{% include "includes/icon.html" with name="alert" %}</span>
+    <div class="stat-info"><div class="stat-label">Out of Order</div><div class="stat-value">{{ stats.out_of_order }}</div><div class="stat-meta">Not available for operation</div></div>
+  </div>
+</div>
+
+<div class="filter-card">
+  <form method="get" class="filter-form" data-autosubmit>
+    <div class="filter-group grow">
+      <label for="machineSearch">Search</label>
+      <input id="machineSearch" type="search" name="q" value="{{ filters.q }}" class="form-control" placeholder="Machine number, name, type, manufacturer or location">
+    </div>
+    <div class="filter-group">
+      <label for="machineType">Machine type</label>
+      <select id="machineType" name="machine_type" class="form-select">
+        <option value="">All types</option>
+        {% for machine_type in machine_types %}<option value="{{ machine_type }}" {% if filters.machine_type == machine_type %}selected{% endif %}>{{ machine_type }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-group">
+      <label for="machineStatus">Status</label>
+      <select id="machineStatus" name="status" class="form-select">
+        <option value="">All statuses</option>
+        {% for value, label in status_choices %}<option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="filter" %} Filter</button>
+      <a href="{% url 'machines:machine_list' %}" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="section-head" style="margin-top: 0;">
+  <div><h2>{% if is_operator %}Assigned machine list{% else %}Machine list{% endif %}</h2><p>{{ page_obj.paginator.count }} machine{{ page_obj.paginator.count|pluralize }} found</p></div>
+  <div class="btn-group">
+    {% if is_operator %}
+      {% if can_record_operation %}<a href="{% url 'machines:operation_create' %}" class="btn btn-primary">{% include "includes/icon.html" with name="plus" %} Record operation</a>{% endif %}
+    {% else %}
+      {% if can_manage %}<a href="{% url 'machines:assignment_list' %}" class="btn btn-secondary">{% include "includes/icon.html" with name="assignments" %} Assignments</a>{% endif %}
+      {% if can_manage %}<a href="{% url 'machines:machine_create' %}" class="btn btn-primary">{% include "includes/icon.html" with name="plus" %} Add machine</a>{% endif %}
+    {% endif %}
+  </div>
+</div>
+
+{% if is_operator and not has_linked_employee %}
+<div class="alert alert-warning">
+  <span class="alert-icon">{% include "includes/icon.html" with name="alert" %}</span>
+  <span class="alert-text">Your operator account is not linked to an employee record. Ask an administrator to link it and assign machines to you.</span>
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Machine</th><th>Type</th><th>Location</th><th>Current operator(s)</th><th>Status</th><th class="text-right">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for machine in page_obj %}
+        <tr>
+          <td>
+            <a class="cell-main" href="{% url 'machines:machine_detail' machine.pk %}">{{ machine.machine_number }}</a>
+            <span class="cell-sub">{{ machine.name }}</span>
+          </td>
+          <td>{{ machine.machine_type }}{% if machine.manufacturer %}<span class="cell-sub">{{ machine.manufacturer }}{% if machine.model_number %} · {{ machine.model_number }}{% endif %}</span>{% endif %}</td>
+          <td>{{ machine.location|default:"—" }}</td>
+          <td>
+            {% for assignment in machine.current_assignments %}
+              <span class="chip" style="margin: 1px 2px 1px 0;"><strong>{{ assignment.operator.full_name }}</strong> · {{ assignment.get_shift_display }}</span>
+            {% empty %}
+              <span class="text-muted">Unassigned</span>
+            {% endfor %}
+          </td>
+          <td><span class="badge badge-{{ machine.status_css }}">{{ machine.get_status_display }}</span></td>
+          <td>
+            <div class="cell-actions">
+              <a href="{% url 'machines:machine_detail' machine.pk %}" class="btn btn-icon btn-secondary" title="View machine" aria-label="View {{ machine.machine_number }}">{% include "includes/icon.html" with name="eye" %}</a>
+              <a href="{% url 'machines:operation_create' %}" class="btn btn-icon btn-secondary" title="Record operation" aria-label="Record operation">{% include "includes/icon.html" with name="plus" %}</a>
+              {% if can_manage %}<a href="{% url 'machines:machine_update' machine.pk %}" class="btn btn-icon btn-secondary" title="Edit machine" aria-label="Edit {{ machine.machine_number }}">{% include "includes/icon.html" with name="edit" %}</a>{% endif %}
+              {% if request.user.is_admin_role %}<a href="{% url 'machines:machine_delete' machine.pk %}" class="btn btn-icon btn-danger-ghost" title="Delete machine" aria-label="Delete {{ machine.machine_number }}">{% include "includes/icon.html" with name="trash" %}</a>{% endif %}
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="machines" %}</span><h3>No machines found</h3><p>{% if is_operator %}You have no machines matching these filters. Machines assigned to you by a supervisor will appear here.{% else %}No machine matches the selected filters.{% endif %}</p>{% if is_operator and not has_linked_employee %}<p>Your account is not yet linked to an employee record.</p>{% elif can_manage %}<a href="{% url 'machines:machine_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Add machine</a>{% endif %}</div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "includes/pagination.html" %}
+</div>
+{% endblock %}

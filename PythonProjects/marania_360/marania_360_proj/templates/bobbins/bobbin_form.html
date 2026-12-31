@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{{ form_title }} · MARANIA 360{% endblock %}
+{% block page_heading %}{{ form_title }}{% endblock %}
+{% block page_subtitle %}{{ form_subtitle }}{% endblock %}
+
+{% block content %}
+<div class="form-page">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="card form-card">
+      <div class="form-head"><h2>{{ form_title }}</h2><p>{{ form_subtitle }}</p></div>
+      <div class="form-body">
+        <div class="form-note">
+          <span>{% include "includes/icon.html" with name="info" %}</span>
+          <span><strong>Issue:</strong> enter only the total quantity (return breakdown fields are not applicable). <strong>Return:</strong> enter the total accounted quantity and split it across Good, Damaged, Missing and Unused — the four must add up to the total. A return cannot exceed the employee's outstanding bobbin balance.</span>
+        </div>
+        {% include "includes/form_fields.html" %}
+        <div class="form-group" style="margin-top: 16px;">
+          <div class="form-help">
+            Breakdown entered: <strong data-bobbin-total>0 / 0 accounted</strong>
+            <span class="text-muted">· The four return categories must equal the total return quantity.</span>
+          </div>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="check" %} {% if object %}Save changes{% else %}Save transaction{% endif %}</button>
+        <a href="{% url 'bobbins:bobbin_list' %}" class="btn btn-secondary">Cancel</a>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}

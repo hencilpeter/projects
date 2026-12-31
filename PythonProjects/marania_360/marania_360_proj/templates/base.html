@@ -1,0 +1,185 @@
+{% load static ui %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="MARANIA 360 — Workforce, Production & Operations Management System">
+  <title>{% block title %}{% block page_title %}Dashboard{% endblock %} · MARANIA 360{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{% static 'img/favicon.svg' %}">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% block extra_css %}{% endblock %}
+</head>
+<body class="app-body">
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+    <a class="brand" href="{% url 'dashboard' %}">
+      <span class="brand-mark" aria-hidden="true">M<span>360</span></span>
+      <span class="brand-copy">
+        <strong>MARANIA</strong>
+        <small>Workforce · Production · Operations</small>
+      </span>
+    </a>
+
+    <nav class="sidebar-nav">
+      <div class="nav-section">
+        <span class="nav-label">Overview</span>
+        <a class="nav-link {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}">
+          {% include "includes/icon.html" with name="dashboard" %}<span>Dashboard</span>
+        </a>
+        {% if nav.reports %}
+        <a class="nav-link {% if request.resolver_match.namespace == 'reports' %}active{% endif %}" href="{% url 'reports:report_home' %}">
+          {% include "includes/icon.html" with name="reports" %}<span>Reports &amp; Analytics</span>
+        </a>
+        {% endif %}
+      </div>
+
+      {% if nav.employees or nav.attendance %}
+      <div class="nav-section">
+        <span class="nav-label">Workforce</span>
+        {% if nav.employees %}
+        <a class="nav-link {% if request.resolver_match.namespace == 'employees' and 'department' not in request.resolver_match.url_name %}active{% endif %}" href="{% url 'employees:employee_list' %}">
+          {% include "includes/icon.html" with name="employees" %}<span>Employees</span>
+        </a>
+        {% endif %}
+        {% if nav.attendance %}
+        <a class="nav-link {% if request.resolver_match.namespace == 'attendance' %}active{% endif %}" href="{% url 'attendance:attendance_list' %}">
+          {% include "includes/icon.html" with name="attendance" %}<span>Attendance</span>
+        </a>
+        {% endif %}
+        {% if nav.bulk_attendance %}
+        <a class="nav-link {% if request.resolver_match.url_name == 'attendance_bulk' or request.resolver_match.url_name == 'attendance_bulk_preview' %}active{% endif %}" href="{% url 'attendance:attendance_bulk' %}">
+          {% include "includes/icon.html" with name="layers" %}<span>Bulk Attendance</span>
+        </a>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {% if nav.machines or nav.bobbins or nav.mending %}
+      <div class="nav-section">
+        <span class="nav-label">Production</span>
+        {% if nav.machines %}
+        <a class="nav-link {% if request.resolver_match.url_name == 'machine_list' or request.resolver_match.url_name == 'machine_detail' or request.resolver_match.url_name == 'machine_create' or request.resolver_match.url_name == 'machine_update' or request.resolver_match.url_name == 'machine_delete' %}active{% endif %}" href="{% url 'machines:machine_list' %}">
+          {% include "includes/icon.html" with name="machines" %}<span>{% if nav.assignments %}Machine Register{% else %}My Machines{% endif %}</span>
+        </a>
+        {% endif %}
+        {% if nav.assignments %}
+        <a class="nav-link {% if request.resolver_match.url_name == 'assignment_list' or request.resolver_match.url_name == 'assignment_create' or request.resolver_match.url_name == 'assignment_update' or request.resolver_match.url_name == 'assignment_delete' %}active{% endif %}" href="{% url 'machines:assignment_list' %}">
+          {% include "includes/icon.html" with name="assignments" %}<span>Operator Assignments</span>
+        </a>
+        {% endif %}
+        {% if nav.machines %}
+        <a class="nav-link {% if 'operation' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'machines:operation_list' %}">
+          {% include "includes/icon.html" with name="operations" %}<span>Machine Operations</span>
+        </a>
+        {% endif %}
+        {% if nav.bobbins %}
+        <a class="nav-link {% if request.resolver_match.namespace == 'bobbins' %}active{% endif %}" href="{% url 'bobbins:bobbin_list' %}">
+          {% include "includes/icon.html" with name="bobbins" %}<span>Bobbin Management</span>
+        </a>
+        {% endif %}
+        {% if nav.mending %}
+        <a class="nav-link {% if request.resolver_match.namespace == 'mending' %}active{% endif %}" href="{% url 'mending:mending_list' %}">
+          {% include "includes/icon.html" with name="mending" %}<span>Mending</span>
+        </a>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {% if nav.users or nav.audit or nav.backups %}
+      <div class="nav-section">
+        <span class="nav-label">Administration</span>
+        {% if nav.users %}
+        <a class="nav-link {% if request.resolver_match.namespace == 'accounts' and 'user' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'accounts:user_list' %}">
+          {% include "includes/icon.html" with name="users" %}<span>Users &amp; Roles</span>
+        </a>
+        {% endif %}
+        {% if nav.audit %}
+        <a class="nav-link {% if request.resolver_match.url_name == 'audit_log' %}active{% endif %}" href="{% url 'audit_log' %}">
+          {% include "includes/icon.html" with name="audit" %}<span>Activity Log</span>
+        </a>
+        {% endif %}
+        {% if nav.backups %}
+        <a class="nav-link {% if 'backup' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'backup_list' %}">
+          {% include "includes/icon.html" with name="backups" %}<span>Database Backups</span>
+        </a>
+        {% endif %}
+      </div>
+      {% endif %}
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="sidebar-user">
+        <span class="avatar avatar-sm">{{ request.user.initials }}</span>
+        <div>
+          <strong>{{ request.user.display_name }}</strong>
+          <small>{{ request.user.get_role_display }}</small>
+        </div>
+      </div>
+    </div>
+  </aside>
+  <button class="sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="Close navigation" tabindex="-1"></button>
+
+  <div class="main-wrap">
+    <header class="topbar">
+      <button class="menu-toggle" id="menuToggle" type="button" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false">
+        {% include "includes/icon.html" with name="menu" %}
+      </button>
+      <div class="topbar-title">
+        <h1>{% block page_heading %}{% endblock %}</h1>
+        <p>{% block page_subtitle %}{% endblock %}</p>
+      </div>
+      <div class="topbar-actions">
+        <span class="topbar-date">{% include "includes/icon.html" with name="calendar" %}<span>{{ today|date:"D, d M Y" }}</span></span>
+        <details class="user-menu">
+          <summary aria-label="Account menu">
+            <span class="avatar">{{ request.user.initials }}</span>
+            <span class="user-menu-copy">
+              <strong>{{ request.user.display_name }}</strong>
+              <small>{{ request.user.get_role_display }}</small>
+            </span>
+            {% include "includes/icon.html" with name="chevron-down" %}
+          </summary>
+          <div class="user-menu-panel">
+            <div class="user-menu-head">
+              <strong>{{ request.user.display_name }}</strong>
+              <span>{{ request.user.email|default:request.user.username }}</span>
+              <span class="badge badge-{{ request.user.role_css }}">{{ request.user.get_role_display }}</span>
+            </div>
+            <a href="{% url 'accounts:profile' %}">{% include "includes/icon.html" with name="user" %} My profile</a>
+            <a href="{% url 'accounts:password_change' %}">{% include "includes/icon.html" with name="lock" %} Change password</a>
+            <form method="post" action="{% url 'accounts:logout' %}">
+              {% csrf_token %}
+              <button type="submit">{% include "includes/icon.html" with name="logout" %} Sign out</button>
+            </form>
+          </div>
+        </details>
+      </div>
+    </header>
+
+    <main class="content">
+      {% if messages %}
+      <div class="messages" aria-live="polite">
+        {% for message in messages %}
+        <div class="alert alert-{{ message.tags|default:'info' }}">
+          <span class="alert-icon">{% include "includes/icon.html" with name="info" %}</span>
+          <span class="alert-text">{{ message }}</span>
+          <button type="button" class="alert-close" aria-label="Dismiss message" onclick="this.parentElement.remove()">&times;</button>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="app-footer">
+      <span>&copy; {% now "Y" %} MARANIA 360 · Workforce, Production &amp; Operations Management</span>
+      <span>Signed in as {{ request.user.get_username }} · {{ request.user.get_role_display }}</span>
+    </footer>
+  </div>
+</div>
+
+<script src="{% static 'js/app.js' %}"></script>
+{% block extra_js %}{% endblock %}
+</body>
+</html>

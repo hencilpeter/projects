@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% load report_extras %}
+{% block title %}Bobbin Management · MARANIA 360{% endblock %}
+{% block page_heading %}Bobbin Management{% endblock %}
+{% block page_subtitle %}Issue and return ledger, employee allocations and condition tracking{% endblock %}
+
+{% block content %}
+<div class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="bobbins" %}</span>
+    <div class="stat-info"><div class="stat-label">Issued · selected period</div><div class="stat-value">{{ totals.issued|cell }}</div><div class="stat-meta">{{ totals.records }} transaction{{ totals.records|pluralize }} in filter</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="check-circle" %}</span>
+    <div class="stat-info"><div class="stat-label">Returned / Accounted</div><div class="stat-value">{{ totals.returned|cell }}</div><div class="stat-meta">{{ totals.good|cell }} good · {{ totals.unused|cell }} unused</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon red">{% include "includes/icon.html" with name="alert" %}</span>
+    <div class="stat-info"><div class="stat-label">Damaged / Missing</div><div class="stat-value">{{ totals.damaged|cell }} <small>/ {{ totals.missing|cell }}</small></div><div class="stat-meta">Reported on returns in this period</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon amber">{% include "includes/icon.html" with name="layers" %}</span>
+    <div class="stat-info"><div class="stat-label">Outstanding Balance</div><div class="stat-value">{{ outstanding|cell }}</div><div class="stat-meta">Current, all dates{% if filters.employee %} · selected employee{% endif %}</div></div>
+  </div>
+</div>
+
+<div class="tabs">
+  <a class="tab-link active" href="{% url 'bobbins:bobbin_list' %}">{% include "includes/icon.html" with name="layers" %} Movement ledger</a>
+  <a class="tab-link" href="{% url 'bobbins:bobbin_balances' %}">{% include "includes/icon.html" with name="employees" %} Employee allocations</a>
+</div>
+
+<div class="filter-card">
+  <form method="get" class="filter-form" data-autosubmit>
+    <input type="hidden" name="filtered" value="1">
+    <div class="filter-group grow">
+      <label for="bobbinSearch">Search</label>
+      <input id="bobbinSearch" type="search" name="q" value="{{ filters.q }}" class="form-control" placeholder="Employee, machine, bobbin type or remarks">
+    </div>
+    <div class="filter-group narrow">
+      <label for="bobbinType">Movement</label>
+      <select id="bobbinType" name="type" class="form-select">
+        <option value="">All movements</option>
+        {% for value, label in type_choices %}<option value="{{ value }}" {% if filters.type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-group">
+      <label for="bobbinEmployee">Employee</label>
+      <select id="bobbinEmployee" name="employee" class="form-select">
+        <option value="">All employees</option>
+        {% for employee in employees %}<option value="{{ employee.pk }}" {% if filters.employee == employee.pk|stringformat:"s" %}selected{% endif %}>{{ employee.employee_id }} · {{ employee.full_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-group narrow">
+      <label for="bobbinFrom">From</label>
+      <input id="bobbinFrom" type="date" name="date_from" value="{{ filters.date_from|date:'Y-m-d' }}" class="form-control">
+    </div>
+    <div class="filter-group narrow">
+      <label for="bobbinTo">To</label>
+      <input id="bobbinTo" type="date" name="date_to" value="{{ filters.date_to|date:'Y-m-d' }}" class="form-control">
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="filter" %} Filter</button>
+      <a href="{% url 'bobbins:bobbin_list' %}" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="section-head" style="margin-top: 0;">
+  <div><h2>Bobbin movement ledger</h2><p>{{ totals.records }} transaction{{ totals.records|pluralize }} match your filters</p></div>
+  <div class="btn-group">
+    <a href="{% url 'reports:report_home' %}?report=bobbin" class="btn btn-secondary">{% include "includes/icon.html" with name="reports" %} Bobbin report</a>
+    <a href="{% url 'bobbins:bobbin_create' %}" class="btn btn-primary">{% include "includes/icon.html" with name="plus" %} Record movement</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Date</th><th>Movement</th><th>Employee</th><th>Bobbin Type / Machine</th><th class="text-right">Qty</th><th class="text-right">Good</th><th class="text-right">Damaged</th><th class="text-right">Missing</th><th class="text-right">Unused</th><th>Remarks</th><th class="text-right">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for txn in page_obj %}
+        <tr>
+          <td class="nowrap"><span class="cell-main">{{ txn.transaction_date|date:"d M Y" }}</span><span class="cell-sub">{{ txn.transaction_date|date:"l" }}</span></td>
+          <td><span class="badge badge-{{ txn.type_css }}">{{ txn.get_transaction_type_display }}</span></td>
+          <td><a class="cell-main" href="{% url 'employees:employee_detail' txn.employee.pk %}">{{ txn.employee.full_name }}</a><span class="cell-sub">{{ txn.employee.employee_id }} · {{ txn.employee.department.name }}</span></td>
+          <td><span class="cell-main" style="font-weight:600;">{{ txn.bobbin_type }}</span><span class="cell-sub">{% if txn.machine %}Machine {{ txn.machine.machine_number }}{% else %}No machine linked{% endif %}</span></td>
+          <td class="text-right fw-600">{{ txn.quantity }}</td>
+          {% if txn.is_return %}
+          <td class="text-right">{{ txn.good_quantity }}</td>
+          <td class="text-right">{% if txn.damaged_quantity %}<span class="text-danger fw-600">{{ txn.damaged_quantity }}</span>{% else %}0{% endif %}</td>
+          <td class="text-right">{% if txn.missing_quantity %}<span class="text-danger fw-600">{{ txn.missing_quantity }}</span>{% else %}0{% endif %}</td>
+          <td class="text-right">{{ txn.unused_quantity }}</td>
+          {% else %}
+          <td class="text-right text-muted">—</td><td class="text-right text-muted">—</td><td class="text-right text-muted">—</td><td class="text-right text-muted">—</td>
+          {% endif %}
+          <td>{{ txn.remarks|default:"—" }}</td>
+          <td>
+            <div class="cell-actions">
+              <a href="{% url 'bobbins:bobbin_update' txn.pk %}" class="btn btn-icon btn-secondary" title="Edit transaction" aria-label="Edit bobbin transaction">{% include "includes/icon.html" with name="edit" %}</a>
+              <a href="{% url 'bobbins:bobbin_delete' txn.pk %}" class="btn btn-icon btn-danger-ghost" title="Delete transaction" aria-label="Delete bobbin transaction">{% include "includes/icon.html" with name="trash" %}</a>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="11"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="bobbins" %}</span><h3>No bobbin movements found</h3><p>No bobbin issue or return matches the selected filters and date range.</p><a href="{% url 'bobbins:bobbin_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Record movement</a></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "includes/pagination.html" %}
+</div>
+<div class="report-notes" style="margin-left: 0; margin-right: 0;">
+  <strong>Ledger rules</strong>
+  <ul>
+    <li>Issues increase an employee's outstanding bobbin balance. Returns reduce it by the total accounted quantity.</li>
+    <li>For a return, the quantity must equal Good + Damaged + Missing + Unused. A return cannot exceed the employee's current outstanding balance.</li>
+    <li>An issue that has dependent returns cannot be deleted until the returns are removed or adjusted.</li>
+  </ul>
+</div>
+{% endblock %}

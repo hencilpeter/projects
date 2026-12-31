@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ form_title }} · MARANIA 360{% endblock %}
+{% block page_heading %}{{ form_title }}{% endblock %}
+{% block page_subtitle %}{{ form_subtitle }}{% endblock %}
+
+{% block content %}
+<div class="form-page">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="card form-card">
+      <div class="form-head">
+        <h2>{{ form_title }}</h2>
+        <p>{{ form_subtitle }}</p>
+      </div>
+      <div class="form-body">
+        <div class="form-note">
+          <span>{% include "includes/icon.html" with name="info" %}</span>
+          <span>Fields marked with <strong>*</strong> are required. The employee ID is generated automatically (EMP-0001, EMP-0002, …) when left blank. Joining date cannot be in the future.</span>
+        </div>
+        {% include "includes/form_fields.html" %}
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="check" %} {% if object %}Save changes{% else %}Add employee{% endif %}</button>
+        <a href="{% if object %}{% url 'employees:employee_detail' object.pk %}{% else %}{% url 'employees:employee_list' %}{% endif %}" class="btn btn-secondary">Cancel</a>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}

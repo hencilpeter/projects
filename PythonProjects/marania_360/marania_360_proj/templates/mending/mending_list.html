@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Mending · MARANIA 360{% endblock %}
+{% block page_heading %}Mending{% endblock %}
+{% block page_subtitle %}Assign mending work, track progress and review completed jobs{% endblock %}
+
+{% block content %}
+<div class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="mending" %}</span>
+    <div class="stat-info"><div class="stat-label">Mending Jobs</div><div class="stat-value">{{ summary.total }}</div><div class="stat-meta">{{ summary.cancelled }} cancelled · in selected period</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon amber">{% include "includes/icon.html" with name="clock" %}</span>
+    <div class="stat-info"><div class="stat-label">Pending</div><div class="stat-value">{{ summary.pending }}</div><div class="stat-meta">{{ summary.in_progress }} in progress</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="check-circle" %}</span>
+    <div class="stat-info"><div class="stat-label">Completed</div><div class="stat-value">{{ summary.completed }}</div><div class="stat-meta">{{ summary.completion_rate }}% completion rate</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon purple">{% include "includes/icon.html" with name="clipboard" %}</span>
+    <div class="stat-info"><div class="stat-label">Quantity Completed</div><div class="stat-value">{{ summary.quantity_completed }} <small>/ {{ summary.quantity_assigned }}</small></div><div class="stat-meta">Units completed vs assigned</div></div>
+  </div>
+</div>
+
+<div class="filter-card">
+  <form method="get" class="filter-form" data-autosubmit>
+    <input type="hidden" name="filtered" value="1">
+    <div class="filter-group grow">
+      <label for="mendSearch">Search</label>
+      <input id="mendSearch" type="search" name="q" value="{{ filters.q }}" class="form-control" placeholder="Lot, description, notes or employee">
+    </div>
+    <div class="filter-group">
+      <label for="mendStatus">Status</label>
+      <select id="mendStatus" name="status" class="form-select">
+        <option value="">All statuses</option>
+        {% for value, label in status_choices %}<option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-group">
+      <label for="mendEmployee">Assigned to</label>
+      <select id="mendEmployee" name="employee" class="form-select">
+        <option value="">All employees</option>
+        {% for employee in employees %}<option value="{{ employee.pk }}" {% if filters.employee == employee.pk|stringformat:"s" %}selected{% endif %}>{{ employee.employee_id }} · {{ employee.full_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-group narrow">
+      <label for="mendFrom">From</label>
+      <input id="mendFrom" type="date" name="date_from" value="{{ filters.date_from|date:'Y-m-d' }}" class="form-control">
+    </div>
+    <div class="filter-group narrow">
+      <label for="mendTo">To</label>
+      <input id="mendTo" type="date" name="date_to" value="{{ filters.date_to|date:'Y-m-d' }}" class="form-control">
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="filter" %} Filter</button>
+      <a href="{% url 'mending:mending_list' %}" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="section-head" style="margin-top: 0;">
+  <div><h2>Mending activities</h2><p>{{ summary.total }} job{{ summary.total|pluralize }} match your filters</p></div>
+  <div class="btn-group">
+    <a href="{% url 'reports:report_home' %}?report=mending" class="btn btn-secondary">{% include "includes/icon.html" with name="reports" %} Mending report</a>
+    <a href="{% url 'mending:mending_create' %}" class="btn btn-primary">{% include "includes/icon.html" with name="plus" %} Assign mending work</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Work Date</th><th>Lot / Ref</th><th>Mending Work</th><th>Assigned To</th><th class="text-right">Qty Done</th><th>Status</th><th>Started</th><th>Completed</th><th class="text-right">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for activity in page_obj %}
+        <tr>
+          <td class="nowrap"><span class="cell-main">{{ activity.work_date|date:"d M Y" }}</span><span class="cell-sub">{{ activity.work_date|date:"l" }}</span></td>
+          <td>{% if activity.lot_number %}<span class="badge badge-neutral">{{ activity.lot_number }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td><a class="cell-main" href="{% url 'mending:mending_detail' activity.pk %}">{{ activity.description|truncatechars:46 }}</a>{% if activity.notes %}<span class="cell-sub">{{ activity.notes|truncatechars:52 }}</span>{% endif %}</td>
+          <td><span class="cell-main">{{ activity.assigned_to.full_name }}</span><span class="cell-sub">{{ activity.assigned_to.employee_id }}</span></td>
+          <td class="text-right"><span class="fw-600">{{ activity.quantity_completed }}</span> / {{ activity.quantity_assigned }}</td>
+          <td><span class="badge badge-{{ activity.status_css }}">{{ activity.get_status_display }}</span></td>
+          <td class="nowrap">{{ activity.started_at|date:"d M, H:i"|default:"—" }}</td>
+          <td class="nowrap">{{ activity.completed_at|date:"d M, H:i"|default:"—" }}</td>
+          <td>
+            <div class="cell-actions">
+              {% if activity.status == "PENDING" %}
+              <form method="post" action="{% url 'mending:mending_start' activity.pk %}">
+                {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="btn btn-icon btn-secondary" title="Start work" aria-label="Start mending work">{% include "includes/icon.html" with name="play" %}</button>
+              </form>
+              {% endif %}
+              {% if activity.status == "PENDING" or activity.status == "IN_PROGRESS" %}
+              <form method="post" action="{% url 'mending:mending_complete' activity.pk %}" onsubmit="return confirm('Mark this mending work as completed?');">
+                {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="btn btn-icon btn-secondary" title="Mark completed" aria-label="Complete mending work" style="color: var(--green-700);">{% include "includes/icon.html" with name="check" %}</button>
+              </form>
+              {% endif %}
+              <a href="{% url 'mending:mending_detail' activity.pk %}" class="btn btn-icon btn-secondary" title="View details" aria-label="View mending details">{% include "includes/icon.html" with name="eye" %}</a>
+              <a href="{% url 'mending:mending_update' activity.pk %}" class="btn btn-icon btn-secondary" title="Edit" aria-label="Edit mending activity">{% include "includes/icon.html" with name="edit" %}</a>
+              <a href="{% url 'mending:mending_delete' activity.pk %}" class="btn btn-icon btn-danger-ghost" title="Delete" aria-label="Delete mending activity">{% include "includes/icon.html" with name="trash" %}</a>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="mending" %}</span><h3>No mending activities found</h3><p>No mending work matches the selected filters and date range.</p><a href="{% url 'mending:mending_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Assign mending work</a></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "includes/pagination.html" %}
+</div>
+
+<div class="report-notes" style="margin-left: 0; margin-right: 0;">
+  <strong>Workflow</strong>
+  <ul>
+    <li><strong>Pending</strong> jobs have no start or completion time. Use the play button to mark a job <strong>In Progress</strong> — the start time is recorded automatically.</li>
+    <li>Use the check button to mark work <strong>Completed</strong> — the completion time is recorded and the completed quantity is set to the full assigned quantity.</li>
+    <li>For partial progress, open the job and edit it: set the status to In Progress and enter the quantity completed so far.</li>
+  </ul>
+</div>
+{% endblock %}

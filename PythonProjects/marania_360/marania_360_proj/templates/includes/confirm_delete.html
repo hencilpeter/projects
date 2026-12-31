@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{{ delete_title|default:"Delete record" }} · MARANIA 360{% endblock %}
+{% block page_heading %}{{ delete_title|default:"Delete record" }}{% endblock %}
+{% block page_subtitle %}Confirm before permanently removing this record.{% endblock %}
+
+{% block content %}
+<div class="confirm-card card">
+  <div class="confirm-icon">{% include "includes/icon.html" with name="alert" %}</div>
+  <h2>{{ delete_title|default:"Delete record" }}</h2>
+  <p class="confirm-object">{{ object }}</p>
+  <p class="confirm-message">{{ delete_message }}</p>
+  <form method="post" class="confirm-actions">
+    {% csrf_token %}
+    <a href="{{ cancel_url }}" class="btn btn-secondary">{% include "includes/icon.html" with name="arrow-left" %} Cancel</a>
+    <button type="submit" class="btn btn-danger">{% include "includes/icon.html" with name="trash" %} Delete permanently</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ form_title }} · MARANIA 360{% endblock %}
+{% block page_heading %}{{ form_title }}{% endblock %}
+{% block page_subtitle %}{{ form_subtitle }}{% endblock %}
+
+{% block content %}
+<div class="form-page narrow">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="card form-card">
+      <div class="form-head"><h2>{{ form_title }}</h2><p>{{ form_subtitle }}</p></div>
+      <div class="form-body">
+        <div class="form-grid" style="grid-template-columns: minmax(0, 1fr);">
+          {% include "includes/form_fields.html" %}
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="check" %} {% if object %}Save changes{% else %}Create department{% endif %}</button>
+        <a href="{% url 'employees:department_list' %}" class="btn btn-secondary">Cancel</a>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}

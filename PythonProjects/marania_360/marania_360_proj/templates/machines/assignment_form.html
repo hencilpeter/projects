@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ form_title }} · MARANIA 360{% endblock %}
+{% block page_heading %}{{ form_title }}{% endblock %}
+{% block page_subtitle %}{{ form_subtitle }}{% endblock %}
+
+{% block content %}
+<div class="form-page">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="card form-card">
+      <div class="form-head"><h2>{{ form_title }}</h2><p>{{ form_subtitle }}</p></div>
+      <div class="form-body">
+        <div class="form-note">
+          <span>{% include "includes/icon.html" with name="info" %}</span>
+          <span>Choose an <strong>active</strong> employee as operator. Leave <strong>End Date</strong> blank for an ongoing assignment. A machine and operator cannot have two overlapping assignments in the same shift; <strong>General Shift</strong> covers the whole day and conflicts with Day and Night shifts.</span>
+        </div>
+        {% include "includes/form_fields.html" %}
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="check" %} {% if object %}Save changes{% else %}Save assignment{% endif %}</button>
+        <a href="{% url 'machines:assignment_list' %}" class="btn btn-secondary">Cancel</a>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}

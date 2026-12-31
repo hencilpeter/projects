@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Bobbin Allocations · MARANIA 360{% endblock %}
+{% block page_heading %}Bobbin Management{% endblock %}
+{% block page_subtitle %}Employee-wise bobbin allocation, returns and outstanding balances{% endblock %}
+
+{% block content %}
+<div class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="bobbins" %}</span>
+    <div class="stat-info"><div class="stat-label">Total Issued</div><div class="stat-value">{{ totals.issued }}</div><div class="stat-meta">All matching employees, all dates</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="check-circle" %}</span>
+    <div class="stat-info"><div class="stat-label">Total Returned</div><div class="stat-value">{{ totals.returned }}</div><div class="stat-meta">{{ totals.good }} good · {{ totals.damaged }} damaged · {{ totals.missing }} missing · {{ totals.unused }} unused</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon amber">{% include "includes/icon.html" with name="layers" %}</span>
+    <div class="stat-info"><div class="stat-label">Outstanding Balance</div><div class="stat-value">{{ totals.outstanding }}</div><div class="stat-meta">Issued minus returned</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon purple">{% include "includes/icon.html" with name="employees" %}</span>
+    <div class="stat-info"><div class="stat-label">Employees With Balance</div><div class="stat-value">{{ outstanding_employees }}</div><div class="stat-meta">At least one bobbin still held</div></div>
+  </div>
+</div>
+
+<div class="tabs">
+  <a class="tab-link" href="{% url 'bobbins:bobbin_list' %}">{% include "includes/icon.html" with name="layers" %} Movement ledger</a>
+  <a class="tab-link active" href="{% url 'bobbins:bobbin_balances' %}">{% include "includes/icon.html" with name="employees" %} Employee allocations</a>
+</div>
+
+<div class="filter-card">
+  <form method="get" class="filter-form" data-autosubmit>
+    <div class="filter-group grow">
+      <label for="balanceSearch">Search employees</label>
+      <input id="balanceSearch" type="search" name="q" value="{{ filters.q }}" class="form-control" placeholder="Employee name, ID or department">
+    </div>
+    <div class="filter-group">
+      <label for="balanceShow">Show</label>
+      <select id="balanceShow" name="show" class="form-select">
+        <option value="" {% if not filters.show %}selected{% endif %}>All employees with movements</option>
+        <option value="outstanding" {% if filters.show == "outstanding" %}selected{% endif %}>Only with outstanding balance</option>
+      </select>
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="filter" %} Filter</button>
+      <a href="{% url 'bobbins:bobbin_balances' %}" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="section-head" style="margin-top: 0;">
+  <div><h2>Employee bobbin allocation</h2><p>Balances are calculated live from every issue and return transaction.</p></div>
+  <div class="btn-group">
+    <a href="{% url 'reports:report_home' %}?report=bobbin" class="btn btn-secondary">{% include "includes/icon.html" with name="reports" %} Bobbin report</a>
+    <a href="{% url 'bobbins:bobbin_create' %}" class="btn btn-primary">{% include "includes/icon.html" with name="plus" %} Record movement</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Employee</th><th>Department</th><th class="text-right">Transactions</th><th class="text-right">Issued</th><th class="text-right">Returned</th><th class="text-right">Outstanding</th><th class="text-right">Good</th><th class="text-right">Damaged</th><th class="text-right">Missing</th><th class="text-right">Unused</th><th class="text-right">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for row in page_obj %}
+        <tr>
+          <td><a class="cell-main" href="{% url 'employees:employee_detail' row.employee_id %}">{{ row.employee__first_name }} {{ row.employee__last_name }}</a><span class="cell-sub">{{ row.employee__employee_id }}</span></td>
+          <td>{{ row.employee__department__name }}</td>
+          <td class="text-right">{{ row.transactions }}</td>
+          <td class="text-right">{{ row.issued }}</td>
+          <td class="text-right">{{ row.returned }}</td>
+          <td class="text-right">{% if row.outstanding > 0 %}<span class="badge badge-warning">{{ row.outstanding }}</span>{% else %}<span class="badge badge-success">0</span>{% endif %}</td>
+          <td class="text-right">{{ row.good }}</td>
+          <td class="text-right">{% if row.damaged %}<span class="text-danger fw-600">{{ row.damaged }}</span>{% else %}0{% endif %}</td>
+          <td class="text-right">{% if row.missing %}<span class="text-danger fw-600">{{ row.missing }}</span>{% else %}0{% endif %}</td>
+          <td class="text-right">{{ row.unused }}</td>
+          <td>
+            <div class="cell-actions">
+              <a href="{% url 'bobbins:bobbin_list' %}?employee={{ row.employee_id }}&filtered=1" class="btn btn-icon btn-secondary" title="View transactions" aria-label="View transactions for {{ row.employee__first_name }} {{ row.employee__last_name }}">{% include "includes/icon.html" with name="eye" %}</a>
+              <a href="{% url 'bobbins:bobbin_create' %}" class="btn btn-icon btn-secondary" title="Record movement" aria-label="Record movement">{% include "includes/icon.html" with name="plus" %}</a>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="11"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="bobbins" %}</span><h3>No employee bobbin allocations found</h3><p>Record a bobbin issue to start tracking an employee's allocation.</p><a href="{% url 'bobbins:bobbin_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Record movement</a></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "includes/pagination.html" %}
+</div>
+{% endblock %}

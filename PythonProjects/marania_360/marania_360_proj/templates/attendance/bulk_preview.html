@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Review bulk attendance · MARANIA 360{% endblock %}
+{% block page_heading %}Review bulk attendance{% endblock %}
+{% block page_subtitle %}{{ employee.full_name }} · {{ month_label }} · nothing is saved yet{% endblock %}
+
+{% block content %}
+<div class="stats-grid cols-5">
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="calendar" %}</span>
+    <div class="stat-info"><div class="stat-label">Days in Upload</div><div class="stat-value">{{ total_days }}</div><div class="stat-meta">Valid dates found</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon amber">{% include "includes/icon.html" with name="layers" %}</span>
+    <div class="stat-info"><div class="stat-label">Will Replace</div><div class="stat-value">{{ existing_count }}</div><div class="stat-meta">{% if replace %}Existing days overwritten{% else %}Replacement is off; existing days are skipped{% endif %}</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="clock" %}</span>
+    <div class="stat-info"><div class="stat-label">Worked Hours</div><div class="stat-value">{{ total_worked|floatformat:2 }} <small>h</small></div><div class="stat-meta">Actual total</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon teal">{% include "includes/icon.html" with name="clock" %}</span>
+    <div class="stat-info"><div class="stat-label">Rounded Hours</div><div class="stat-value">{{ total_rounded|floatformat:2 }} <small>h</small></div><div class="stat-meta">Grace {{ round_minutes }} min, rounds up to full hour</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon purple">{% include "includes/icon.html" with name="activity" %}</span>
+    <div class="stat-info"><div class="stat-label">Overtime</div><div class="stat-value">{{ total_overtime|floatformat:2 }} <small>h</small></div><div class="stat-meta">Above the standard day</div></div>
+  </div>
+</div>
+
+{% if errors %}
+<div class="alert alert-error" style="margin-bottom: 18px; display: block;">
+  <strong>Nothing will be saved until these lines are fixed:</strong>
+  <ul style="margin: 8px 0 0; padding-left: 18px;">
+    {% for error in errors %}<li>{{ error }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="card" style="margin-bottom: 18px;">
+  <div class="card-header with-border">
+    <div>
+      <h3 class="card-title">Parsed days</h3>
+      <p class="card-subtitle">Each date shows every interval found for it. Hours follow the usual break and overtime rules.</p>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Date</th><th>Intervals</th><th class="text-right">Count</th><th class="text-right">Worked Hrs</th><th class="text-right">Rounded Hrs</th><th class="text-right">Overtime</th><th>Existing record</th></tr>
+      </thead>
+      <tbody>
+        {% for row in preview %}
+        <tr>
+          <td class="nowrap"><span class="cell-main">{{ row.date|date:"d M Y" }}</span><span class="cell-sub">{{ row.date|date:"l" }}</span></td>
+          <td>{{ row.intervals }}</td>
+          <td class="text-right">{{ row.count }}</td>
+          <td class="text-right">{{ row.worked|floatformat:2 }}</td>
+          <td class="text-right fw-600">{{ row.rounded|floatformat:2 }}</td>
+          <td class="text-right">{{ row.overtime|floatformat:2 }}</td>
+          <td>
+            {% if row.existing %}
+              {% if row.existing_intervals %}
+                <span class="badge badge-warning">{{ row.existing_intervals }} interval{{ row.existing_intervals|pluralize }}</span>
+              {% else %}
+                <span class="badge badge-neutral">{{ row.existing_status }}</span>
+              {% endif %}
+              <span class="cell-sub">{% if replace %}will be replaced{% else %}will be skipped{% endif %}</span>
+            {% else %}
+              <span class="badge badge-success">New</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7"><div class="empty-state" style="padding: 24px 12px;"><p style="margin:0;">No valid days to import.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="form-actions" style="margin: 0; border-radius: 0 0 var(--radius) var(--radius);">
+    <form method="post" action="{% url 'attendance:attendance_bulk_import' %}" style="display:flex; gap:9px; flex-wrap:wrap; align-items:center; margin:0;">
+      {% csrf_token %}
+      <input type="hidden" name="employee" value="{{ employee.pk }}">
+      <input type="hidden" name="month" value="{{ month_value }}">
+      <input type="hidden" name="round" value="{{ round_minutes }}">
+      <input type="hidden" name="replace" value="{% if replace %}1{% endif %}">
+      <textarea name="text" hidden>{{ text }}</textarea>
+      <button type="submit" class="btn btn-primary" {% if has_errors or not total_days %}disabled{% endif %}>{% include "includes/icon.html" with name="check" %} Confirm and save {{ total_days }} day{{ total_days|pluralize }}</button>
+    </form>
+    <a href="{% url 'attendance:attendance_bulk' %}?employee={{ employee.pk }}&month={{ month_value }}&round={{ round_minutes }}" class="btn btn-secondary">{% include "includes/icon.html" with name="arrow-left" %} Back to {{ month_label }}</a>
+    {% if has_errors %}<span class="text-danger small">Fix the lines above and upload again to enable saving.</span>{% endif %}
+  </div>
+</div>
+{% endblock %}

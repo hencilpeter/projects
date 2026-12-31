@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% load report_extras %}
+{% block title %}Reports &amp; Analytics · MARANIA 360{% endblock %}
+{% block page_heading %}Reports &amp; Analytics{% endblock %}
+{% block page_subtitle %}Operational reports with date, employee, machine and department filters — export to Excel or PDF{% endblock %}
+
+{% block content %}
+<div class="report-layout">
+  <aside class="report-nav" aria-label="Report catalogue">
+    <div class="report-nav-title">Report catalogue</div>
+    {% regroup catalog by category as category_list %}
+    {% for group in category_list %}
+    <div class="report-nav-group">
+      <span>{{ group.grouper }}</span>
+      {% for item in group.list %}
+      <a class="report-nav-item {% if item.is_active %}active{% endif %}" href="{{ item.url }}" title="{{ item.description }}">
+        {% include "includes/icon.html" with name=item.icon %}<span>{{ item.short }}</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </aside>
+
+  <div class="report-main">
+    <section class="card">
+      <div class="report-titlebar">
+        <div>
+          <h2>{{ report.title }}</h2>
+          <p>{{ report.description }}</p>
+          {% if operator_scoped %}<p style="margin-top:6px;"><span class="badge badge-info">Scoped to your assignments</span>{% if selected_report == "production_employee" %} Your own operation records only.{% else %} Only machines currently assigned to you.{% endif %}</p>{% endif %}
+        </div>
+        <div class="report-export">
+          <a href="{% url 'reports:report_export' 'xlsx' %}?{{ export_query }}" class="btn btn-secondary">{% include "includes/icon.html" with name="download" %} Excel</a>
+          <a href="{% url 'reports:report_export' 'pdf' %}?{{ export_query }}" class="btn btn-primary">{% include "includes/icon.html" with name="file" %} PDF</a>
+        </div>
+      </div>
+
+      <div class="report-filters">
+        <div class="date-shortcuts">
+          {% for link in quick_links %}
+          <a class="shortcut-link {% if link.active %}active{% endif %}" href="{{ link.url }}">{{ link.label }}</a>
+          {% endfor %}
+        </div>
+        <form method="get" class="filter-form">
+          <input type="hidden" name="report" value="{{ selected_report }}">
+          <input type="hidden" name="filtered" value="1">
+          {% if "dates" in report.filters_spec %}
+          <div class="filter-group narrow">
+            <label for="reportFrom">From</label>
+            <input id="reportFrom" type="date" name="date_from" value="{{ filters.date_from|date:'Y-m-d' }}" class="form-control" required>
+          </div>
+          <div class="filter-group narrow">
+            <label for="reportTo">To</label>
+            <input id="reportTo" type="date" name="date_to" value="{{ filters.date_to|date:'Y-m-d' }}" class="form-control" required>
+          </div>
+          {% endif %}
+          {% if "employee" in report.filters_spec %}
+          <div class="filter-group">
+            <label for="reportEmployee">Employee</label>
+            <select id="reportEmployee" name="employee" class="form-select">
+              <option value="">All employees</option>
+              {% for employee in employees %}<option value="{{ employee.pk }}" {% if filters.employee == employee.pk %}selected{% endif %}>{{ employee.employee_id }} · {{ employee.full_name }}</option>{% endfor %}
+            </select>
+          </div>
+          {% endif %}
+          {% if "department" in report.filters_spec %}
+          <div class="filter-group">
+            <label for="reportDepartment">Department</label>
+            <select id="reportDepartment" name="department" class="form-select">
+              <option value="">All departments</option>
+              {% for department in departments %}<option value="{{ department.pk }}" {% if filters.department == department.pk %}selected{% endif %}>{{ department.name }}</option>{% endfor %}
+            </select>
+          </div>
+          {% endif %}
+          {% if "machine" in report.filters_spec %}
+          <div class="filter-group">
+            <label for="reportMachine">Machine</label>
+            <select id="reportMachine" name="machine" class="form-select">
+              <option value="">{% if operator_scoped %}All my machines{% else %}All machines{% endif %}</option>
+              {% for machine in machines %}<option value="{{ machine.pk }}" {% if filters.machine == machine.pk %}selected{% endif %}>{{ machine.machine_number }} · {{ machine.name }}</option>{% endfor %}
+            </select>
+          </div>
+          {% endif %}
+          {% if "status" in report.filters_spec %}
+          <div class="filter-group">
+            <label for="reportStatus">Status</label>
+            <select id="reportStatus" name="status" class="form-select">
+              <option value="">All statuses</option>
+              {% for value, label in status_choices %}<option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          {% endif %}
+          {% if "granularity" in report.filters_spec %}
+          <div class="filter-group">
+            <label for="reportGranularity">Group by</label>
+            <select id="reportGranularity" name="granularity" class="form-select">
+              {% for value, label in granularity_choices %}<option value="{{ value }}" {% if filters.granularity == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          {% endif %}
+          <div class="filter-actions">
+            <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="filter" %} Apply</button>
+            <a href="?report={{ selected_report }}" class="btn btn-secondary">Reset</a>
+          </div>
+        </form>
+      </div>
+
+      {% if report.summary %}
+      <div class="report-summary">
+        {% for label, value in report.summary %}
+        <div class="report-summary-item"><span>{{ label }}</span><strong>{{ value|cell }}</strong></div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="report-table-wrap">
+        <div class="table-wrap">
+          <table class="table compact">
+            <thead>
+              <tr>
+                {% for column in report.columns %}<th class="{% if column.numeric %}text-right{% endif %}">{{ column.label }}</th>{% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in report.rows %}
+              <tr>
+                {% for value in row %}<td class="{% if value|is_number %}text-right{% endif %}">{% if value == "—" %}<span class="text-muted">—</span>{% else %}{{ value|cell }}{% endif %}</td>{% endfor %}
+              </tr>
+              {% empty %}
+              <tr><td colspan="{{ report.columns|length }}"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="reports" %}</span><h3>No data for this report</h3><p>No records match the selected period and filters. Widen the date range or reset the filters and try again.</p></div></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {% if report.notes %}
+      <div class="report-notes">
+        <strong>Notes</strong>
+        <ul>{% for note in report.notes %}<li>{{ note }}</li>{% endfor %}</ul>
+      </div>
+      {% endif %}
+      <div class="card-footer" style="border-top: 1px solid var(--line); display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+        <span>{{ report.row_count }} row{{ report.row_count|pluralize }} · {{ report.subtitle }}</span>
+        <span>Generated {{ report.generated_at|date:"d M Y, H:i" }}</span>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Operator Assignments · MARANIA 360{% endblock %}
+{% block page_heading %}Operator Assignments{% endblock %}
+{% block page_subtitle %}Assign operators to machines and shifts, and review assignment history{% endblock %}
+
+{% block content %}
+<div class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="assignments" %}</span>
+    <div class="stat-info"><div class="stat-label">Matching Assignments</div><div class="stat-value">{{ stats.total }}</div><div class="stat-meta">Current search and shift filter</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="check-circle" %}</span>
+    <div class="stat-info"><div class="stat-label">Active Now</div><div class="stat-value">{{ stats.current }}</div><div class="stat-meta">In force today</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon amber">{% include "includes/icon.html" with name="calendar" %}</span>
+    <div class="stat-info"><div class="stat-label">Upcoming</div><div class="stat-value">{{ stats.upcoming }}</div><div class="stat-meta">Start date in the future</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon slate">{% include "includes/icon.html" with name="clock" %}</span>
+    <div class="stat-info"><div class="stat-label">Ended</div><div class="stat-value">{{ stats.ended }}</div><div class="stat-meta">Historical assignments</div></div>
+  </div>
+</div>
+
+<div class="filter-card">
+  <form method="get" class="filter-form" data-autosubmit>
+    <div class="filter-group grow">
+      <label for="assignSearch">Search</label>
+      <input id="assignSearch" type="search" name="q" value="{{ filters.q }}" class="form-control" placeholder="Machine, operator name, employee ID or remarks">
+    </div>
+    <div class="filter-group">
+      <label for="assignStatus">Assignment status</label>
+      <select id="assignStatus" name="status" class="form-select">
+        <option value="current" {% if filters.status == "current" %}selected{% endif %}>Active now</option>
+        <option value="upcoming" {% if filters.status == "upcoming" %}selected{% endif %}>Upcoming</option>
+        <option value="ended" {% if filters.status == "ended" %}selected{% endif %}>Ended</option>
+        <option value="all" {% if filters.status == "all" %}selected{% endif %}>All assignments</option>
+      </select>
+    </div>
+    <div class="filter-group">
+      <label for="assignShift">Shift</label>
+      <select id="assignShift" name="shift" class="form-select">
+        <option value="">All shifts</option>
+        {% for value, label in shift_choices %}<option value="{{ value }}" {% if filters.shift == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="filter" %} Filter</button>
+      <a href="{% url 'machines:assignment_list' %}" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="section-head" style="margin-top: 0;">
+  <div><h2>Assignment records</h2><p>An operator cannot overlap on the same machine or another machine in the same shift; General Shift overlaps all shifts.</p></div>
+  <a href="{% url 'machines:assignment_create' %}" class="btn btn-primary">{% include "includes/icon.html" with name="plus" %} Assign operator</a>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Machine</th><th>Operator</th><th>Shift</th><th>Assigned Date</th><th>End Date</th><th>Status</th><th>Remarks</th><th class="text-right">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for assignment in page_obj %}
+        <tr>
+          <td><a class="cell-main" href="{% url 'machines:machine_detail' assignment.machine.pk %}">{{ assignment.machine.machine_number }}</a><span class="cell-sub">{{ assignment.machine.name }}</span></td>
+          <td><a class="cell-main" href="{% url 'employees:employee_detail' assignment.operator.pk %}">{{ assignment.operator.full_name }}</a><span class="cell-sub">{{ assignment.operator.employee_id }} · {{ assignment.operator.designation }}</span></td>
+          <td><span class="badge badge-{% if assignment.shift == 'DAY' %}warning{% elif assignment.shift == 'NIGHT' %}purple{% else %}info{% endif %}">{{ assignment.get_shift_display }}</span></td>
+          <td class="nowrap">{{ assignment.assigned_date|date:"d M Y" }}</td>
+          <td class="nowrap">{% if assignment.end_date %}{{ assignment.end_date|date:"d M Y" }}{% else %}<span class="text-muted">Ongoing</span>{% endif %}</td>
+          <td><span class="badge badge-{{ assignment.status_css }}">{{ assignment.status_label }}</span></td>
+          <td>{{ assignment.remarks|default:"—" }}</td>
+          <td>
+            <div class="cell-actions">
+              <a href="{% url 'machines:assignment_update' assignment.pk %}" class="btn btn-icon btn-secondary" title="Edit assignment" aria-label="Edit assignment for {{ assignment.operator.full_name }}">{% include "includes/icon.html" with name="edit" %}</a>
+              <a href="{% url 'machines:assignment_delete' assignment.pk %}" class="btn btn-icon btn-danger-ghost" title="Remove assignment" aria-label="Remove assignment for {{ assignment.operator.full_name }}">{% include "includes/icon.html" with name="trash" %}</a>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="assignments" %}</span><h3>No assignments found</h3><p>No assignment matches these filters. Change the status filter or assign an operator to a machine.</p><a href="{% url 'machines:assignment_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Assign operator</a></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "includes/pagination.html" %}
+</div>
+{% endblock %}

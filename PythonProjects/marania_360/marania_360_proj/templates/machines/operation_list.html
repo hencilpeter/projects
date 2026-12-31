@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% load report_extras %}
+{% block title %}Machine Operations · MARANIA 360{% endblock %}
+{% block page_heading %}Machine Operations{% endblock %}
+{% block page_subtitle %}{% if is_operator %}Operation records for your assigned machines{% else %}Daily operating hours, downtime and production output by machine and shift{% endif %}{% endblock %}
+
+{% block content %}
+<div class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="clipboard" %}</span>
+    <div class="stat-info"><div class="stat-label">Operation Records</div><div class="stat-value">{{ totals.entries }}</div><div class="stat-meta">In the selected period</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="activity" %}</span>
+    <div class="stat-info"><div class="stat-label">Operating Hours</div><div class="stat-value">{{ totals.operating|cell }} <small>h</small></div><div class="stat-meta">Sum of machine operating hours</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon red">{% include "includes/icon.html" with name="alert" %}</span>
+    <div class="stat-info"><div class="stat-label">Downtime Hours</div><div class="stat-value">{{ totals.downtime|cell }} <small>h</small></div><div class="stat-meta">Breakdowns, setup and idle time</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon amber">{% include "includes/icon.html" with name="operations" %}</span>
+    <div class="stat-info">
+      <div class="stat-label">Production Output</div>
+      <div class="stat-value" style="font-size: 19px;">{% for o in totals.output_by_unit %}{{ o.total|cell }} <small>{{ o.output_unit|title }}</small>{% if not forloop.last %}<br>{% endif %}{% empty %}0{% endfor %}</div>
+      <div class="stat-meta">Grouped by output unit</div>
+    </div>
+  </div>
+</div>
+
+<div class="filter-card">
+  <form method="get" class="filter-form" data-autosubmit>
+    <input type="hidden" name="filtered" value="1">
+    <div class="filter-group grow">
+      <label for="opSearch">Search</label>
+      <input id="opSearch" type="search" name="q" value="{{ filters.q }}" class="form-control" placeholder="Machine, operator, downtime reason or remarks">
+    </div>
+    <div class="filter-group">
+      <label for="opMachine">Machine</label>
+      <select id="opMachine" name="machine" class="form-select">
+        <option value="">All machines</option>
+        {% for machine in machines %}<option value="{{ machine.pk }}" {% if filters.machine == machine.pk|stringformat:"s" %}selected{% endif %}>{{ machine.machine_number }} · {{ machine.name }}</option>{% endfor %}
+      </select>
+    </div>
+    {% if not is_operator %}
+    <div class="filter-group">
+      <label for="opOperator">Operator</label>
+      <select id="opOperator" name="operator" class="form-select">
+        <option value="">All operators</option>
+        {% for operator in operators %}<option value="{{ operator.pk }}" {% if filters.operator == operator.pk|stringformat:"s" %}selected{% endif %}>{{ operator.employee_id }} · {{ operator.full_name }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="filter-group narrow">
+      <label for="opShift">Shift</label>
+      <select id="opShift" name="shift" class="form-select">
+        <option value="">All shifts</option>
+        {% for value, label in shift_choices %}<option value="{{ value }}" {% if filters.shift == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-group narrow">
+      <label for="opFrom">From</label>
+      <input id="opFrom" type="date" name="date_from" value="{{ filters.date_from|date:'Y-m-d' }}" class="form-control">
+    </div>
+    <div class="filter-group narrow">
+      <label for="opTo">To</label>
+      <input id="opTo" type="date" name="date_to" value="{{ filters.date_to|date:'Y-m-d' }}" class="form-control">
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="filter" %} Filter</button>
+      <a href="{% url 'machines:operation_list' %}" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+</div>
+
+{% if is_operator and not has_linked_employee %}
+<div class="alert alert-warning">
+  <span class="alert-icon">{% include "includes/icon.html" with name="alert" %}</span>
+  <span class="alert-text">Your operator account is not linked to an employee record, so operations cannot be recorded. Ask an administrator to link it.</span>
+</div>
+{% elif is_operator and assigned_count == 0 %}
+<div class="alert alert-info">
+  <span class="alert-icon">{% include "includes/icon.html" with name="info" %}</span>
+  <span class="alert-text">You currently have no active machine assignments. A supervisor must assign you to a machine and shift before you can record operations.</span>
+</div>
+{% endif %}
+
+<div class="section-head" style="margin-top: 0;">
+  <div><h2>Operation records</h2><p>{{ totals.entries }} record{{ totals.entries|pluralize }} in the selected filters</p></div>
+  <div class="btn-group">
+    <a href="{% url 'reports:report_home' %}?report=production_machine" class="btn btn-secondary">{% include "includes/icon.html" with name="reports" %} Production report</a>
+    {% if not is_operator or has_linked_employee and assigned_count > 0 %}<a href="{% url 'machines:operation_create' %}" class="btn btn-primary">{% include "includes/icon.html" with name="plus" %} Record operation</a>{% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Date</th><th>Machine</th><th>Shift</th><th>Operator</th><th class="text-right">Operating Hrs</th><th class="text-right">Downtime Hrs</th><th class="text-right">Output</th><th>Downtime Reason / Remarks</th><th class="text-right">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for op in page_obj %}
+        <tr>
+          <td class="nowrap"><span class="cell-main">{{ op.date|date:"d M Y" }}</span><span class="cell-sub">{{ op.date|date:"l" }}</span></td>
+          <td><span class="cell-main">{{ op.machine.machine_number }}</span><span class="cell-sub">{{ op.machine.name }}</span></td>
+          <td><span class="badge badge-{{ op.shift_css }}">{{ op.get_shift_display }}</span></td>
+          <td><span class="cell-main">{{ op.operator.full_name }}</span><span class="cell-sub">{{ op.operator.employee_id }}</span></td>
+          <td class="text-right fw-600">{{ op.operating_hours|floatformat:2 }}</td>
+          <td class="text-right">{% if op.downtime_hours > 0 %}<span class="text-danger fw-600">{{ op.downtime_hours|floatformat:2 }}</span>{% else %}<span class="text-muted">0.00</span>{% endif %}</td>
+          <td class="text-right fw-600">{{ op.production_output|floatformat:2 }} <span class="text-muted small">{{ op.get_output_unit_display }}</span></td>
+          <td>
+            {% if op.downtime_reason %}<span class="cell-main" style="font-weight:600; color: var(--red-600);">{{ op.downtime_reason }}</span>{% endif %}
+            {% if op.remarks %}<span class="cell-sub">{{ op.remarks }}</span>{% endif %}
+            {% if not op.downtime_reason and not op.remarks %}<span class="text-muted">—</span>{% endif %}
+          </td>
+          <td>
+            <div class="cell-actions">
+              <a href="{% url 'machines:operation_update' op.pk %}" class="btn btn-icon btn-secondary" title="Edit operation" aria-label="Edit operation">{% include "includes/icon.html" with name="edit" %}</a>
+              {% if not is_operator %}<a href="{% url 'machines:operation_delete' op.pk %}" class="btn btn-icon btn-danger-ghost" title="Delete operation" aria-label="Delete operation">{% include "includes/icon.html" with name="trash" %}</a>{% endif %}
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9">
+          <div class="empty-state">
+            <span class="empty-icon">{% include "includes/icon.html" with name="operations" %}</span>
+            <h3>No operation records found</h3>
+            <p>{% if is_operator %}No operation records match these filters for your assigned machines.{% else %}No machine operation matches the selected filters and date range.{% endif %}</p>
+            {% if not is_operator or has_linked_employee and assigned_count > 0 %}<a href="{% url 'machines:operation_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Record operation</a>{% endif %}
+          </div>
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "includes/pagination.html" %}
+</div>
+{% endblock %}

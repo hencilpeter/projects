@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Departments · MARANIA 360{% endblock %}
+{% block page_heading %}Departments{% endblock %}
+{% block page_subtitle %}Organise employees into departments for filtering and reporting{% endblock %}
+
+{% block content %}
+<div class="filter-card">
+  <form method="get" class="filter-form">
+    <div class="filter-group grow">
+      <label for="deptSearch">Search departments</label>
+      <input id="deptSearch" type="search" name="q" value="{{ filters.q }}" class="form-control" placeholder="Name, code or description">
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="search" %} Search</button>
+      <a href="{% url 'employees:department_list' %}" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="section-head" style="margin-top: 0;">
+  <div><h2>Department list</h2><p>Departments with employees cannot be deleted.</p></div>
+  <div class="btn-group">
+    <a href="{% url 'employees:employee_list' %}" class="btn btn-secondary">{% include "includes/icon.html" with name="arrow-left" %} Employees</a>
+    <a href="{% url 'employees:department_create' %}" class="btn btn-primary">{% include "includes/icon.html" with name="plus" %} Add department</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Department</th><th>Code</th><th>Description</th><th class="text-right">Employees</th><th class="text-right">Actions</th></tr></thead>
+      <tbody>
+        {% for department in page_obj %}
+        <tr>
+          <td><span class="cell-main">{{ department.name }}</span></td>
+          <td><span class="badge badge-neutral">{{ department.code }}</span></td>
+          <td>{{ department.description|default:"—" }}</td>
+          <td class="text-right"><a href="{% url 'employees:employee_list' %}?department={{ department.pk }}" class="fw-600">{{ department.employee_count }}</a></td>
+          <td>
+            <div class="cell-actions">
+              <a href="{% url 'employees:department_update' department.pk %}" class="btn btn-icon btn-secondary" title="Edit department" aria-label="Edit {{ department.name }}">{% include "includes/icon.html" with name="edit" %}</a>
+              <a href="{% url 'employees:department_delete' department.pk %}" class="btn btn-icon btn-danger-ghost" title="Delete department" aria-label="Delete {{ department.name }}">{% include "includes/icon.html" with name="trash" %}</a>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="layers" %}</span><h3>No departments found</h3><p>Add a department to start grouping your employees.</p><a href="{% url 'employees:department_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Add department</a></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "includes/pagination.html" %}
+</div>
+{% endblock %}

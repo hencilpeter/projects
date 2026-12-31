@@ -1,0 +1,22 @@
+# Local environment
+.env
+*.sqlite3
+db.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Django
+staticfiles/
+media/
+backups/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

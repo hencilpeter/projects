@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Users & Roles · MARANIA 360{% endblock %}
+{% block page_heading %}Users &amp; Roles{% endblock %}
+{% block page_subtitle %}Manage sign-in accounts and role-based access across MARANIA 360{% endblock %}
+
+{% block content %}
+<div class="stats-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="users" %}</span>
+    <div class="stat-info"><div class="stat-label">Matching Users</div><div class="stat-value">{{ total_users }}</div><div class="stat-meta">Filtered results</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="check-circle" %}</span>
+    <div class="stat-info"><div class="stat-label">Active Accounts</div><div class="stat-value">{{ active_users }}</div><div class="stat-meta">Can sign in right now</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon purple">{% include "includes/icon.html" with name="shield" %}</span>
+    <div class="stat-info"><div class="stat-label">Access Model</div><div class="stat-value" style="font-size: 17px;">4 roles</div><div class="stat-meta">Administrator · Supervisor · Operator · Staff</div></div>
+  </div>
+</div>
+
+<div class="filter-card">
+  <form method="get" class="filter-form" data-autosubmit>
+    <div class="filter-group grow">
+      <label for="userSearch">Search</label>
+      <input id="userSearch" type="search" name="q" value="{{ filters.q }}" class="form-control" placeholder="Name, username, email or phone">
+    </div>
+    <div class="filter-group">
+      <label for="userRole">Role</label>
+      <select id="userRole" name="role" class="form-select">
+        <option value="">All roles</option>
+        {% for value, label in role_choices %}<option value="{{ value }}" {% if filters.role == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-group">
+      <label for="userStatus">Status</label>
+      <select id="userStatus" name="status" class="form-select">
+        <option value="">All statuses</option>
+        <option value="active" {% if filters.status == "active" %}selected{% endif %}>Active</option>
+        <option value="inactive" {% if filters.status == "inactive" %}selected{% endif %}>Inactive</option>
+      </select>
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="filter" %} Filter</button>
+      <a href="{% url 'accounts:user_list' %}" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="section-head" style="margin-top: 0;">
+  <div><h2>User accounts</h2><p>Administrators have full access. Other roles see only the modules assigned to them.</p></div>
+  <a href="{% url 'accounts:user_create' %}" class="btn btn-primary">{% include "includes/icon.html" with name="plus" %} Add user</a>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>User</th><th>Contact</th><th>Role</th><th>Linked Employee</th><th>Status</th><th>Last Login</th><th class="text-right">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for account in page_obj %}
+        <tr>
+          <td>
+            <div style="display:flex; align-items:center; gap:9px;">
+              <span class="avatar avatar-sm">{{ account.initials }}</span>
+              <span><span class="cell-main">{{ account.display_name }}</span><span class="cell-sub">@{{ account.username }}</span></span>
+            </div>
+          </td>
+          <td><span class="cell-main" style="font-weight:500;">{{ account.email|default:"—" }}</span><span class="cell-sub">{{ account.phone|default:"No phone" }}</span></td>
+          <td><span class="badge badge-{{ account.role_css }}">{{ account.get_role_display }}</span></td>
+          <td>
+            {% if account.employee %}
+              <a href="{% url 'employees:employee_detail' account.employee.pk %}" class="cell-main">{{ account.employee.employee_id }}</a>
+              <span class="cell-sub">{{ account.employee.full_name }}</span>
+            {% else %}<span class="text-muted">Not linked</span>{% endif %}
+          </td>
+          <td>
+            {% if account.is_active %}<span class="badge badge-success">Active</span>{% else %}<span class="badge badge-neutral">Inactive</span>{% endif %}
+            {% if account.pk == request.user.pk %}<span class="cell-sub">You</span>{% endif %}
+          </td>
+          <td class="nowrap">{{ account.last_login|date:"d M Y, H:i"|default:"Never" }}</td>
+          <td>
+            <div class="cell-actions">
+              <a href="{% url 'accounts:user_detail' account.pk %}" class="btn btn-icon btn-secondary" title="View user" aria-label="View {{ account.username }}">{% include "includes/icon.html" with name="eye" %}</a>
+              <a href="{% url 'accounts:user_update' account.pk %}" class="btn btn-icon btn-secondary" title="Edit user" aria-label="Edit {{ account.username }}">{% include "includes/icon.html" with name="edit" %}</a>
+              {% if account.pk != request.user.pk and not account.is_superuser %}
+              <form method="post" action="{% url 'accounts:user_toggle_active' account.pk %}" onsubmit="return confirm('{% if account.is_active %}Deactivate{% else %}Activate{% endif %} {{ account.username|escapejs }}?');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-icon btn-secondary" title="{% if account.is_active %}Deactivate{% else %}Activate{% endif %}" aria-label="{% if account.is_active %}Deactivate{% else %}Activate{% endif %} {{ account.username }}">
+                  {% if account.is_active %}{% include "includes/icon.html" with name="lock" %}{% else %}{% include "includes/icon.html" with name="check" %}{% endif %}
+                </button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="users" %}</span><h3>No users match these filters</h3><p>Try a different search, or add a new user account.</p><a href="{% url 'accounts:user_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Add user</a></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "includes/pagination.html" %}
+</div>
+{% endblock %}

@@ -1,0 +1,548 @@
+{% extends "base.html" %}
+{% load report_extras %}
+{% block title %}Dashboard · MARANIA 360{% endblock %}
+{% block page_heading %}Dashboard{% endblock %}
+{% block page_subtitle %}Operational overview for {{ today|date:"l, d F Y" }}{% endblock %}
+
+{% block content %}
+{% if dashboard_scope == "org" %}
+  <section class="hero">
+    <div class="hero-copy">
+      <span class="hero-eyebrow">Factory operations overview</span>
+      <h2>Welcome back, {{ request.user.first_name|default:request.user.username }}.</h2>
+      <p>Here is today's picture across your workforce, machines and production floor. Record entries as they happen so reports stay accurate.</p>
+      <div class="hero-metrics">
+        <div class="hero-metric"><span>Active employees</span><strong>{{ employee_stats.active }}<small>of {{ employee_stats.total }}</small></strong></div>
+        <div class="hero-metric"><span>Outstanding bobbins</span><strong>{{ bobbin_outstanding|cell }}<small>bobbins</small></strong></div>
+        <div class="hero-metric"><span>Open mending work</span><strong>{{ mending_stats.open }}<small>jobs</small></strong></div>
+        <div class="hero-metric"><span>Attendance today</span><strong>{{ attendance_rate_today|floatformat:1 }}<small>%</small></strong></div>
+      </div>
+    </div>
+    <div class="hero-actions">
+      <a href="{% url 'attendance:attendance_create' %}" class="btn btn-light">{% include "includes/icon.html" with name="attendance" %} Record attendance</a>
+      <a href="{% url 'machines:operation_create' %}" class="btn btn-light">{% include "includes/icon.html" with name="operations" %} Log operation</a>
+      <a href="{% url 'reports:report_home' %}" class="btn btn-primary">{% include "includes/icon.html" with name="reports" %} Open reports</a>
+    </div>
+  </section>
+
+  <div class="stats-grid">
+    <div class="stat-card">
+      <span class="stat-icon green">{% include "includes/icon.html" with name="employees" %}</span>
+      <div class="stat-info">
+        <div class="stat-label">Active Employees</div>
+        <div class="stat-value">{{ employee_stats.active }} <small>/ {{ employee_stats.total }}</small></div>
+        <div class="stat-meta">{{ employee_stats.new_this_month }} joined this month · {{ employee_stats.on_leave }} on leave</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <span class="stat-icon blue">{% include "includes/icon.html" with name="attendance" %}</span>
+      <div class="stat-info">
+        <div class="stat-label">Present Today</div>
+        <div class="stat-value">{{ attendance_today.present }} <small>/ {{ attendance_today.records }}</small></div>
+        <div class="stat-meta">{{ attendance_today.absent }} absent · {{ attendance_today.on_leave }} on leave</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <span class="stat-icon amber">{% include "includes/icon.html" with name="operations" %}</span>
+      <div class="stat-info">
+        <div class="stat-label">Machine Operations Today</div>
+        <div class="stat-value">{{ ops_today.entries }} <small>entries</small></div>
+        <div class="stat-meta">{{ ops_today.operating|cell }} h operating · {{ ops_today.downtime|cell }} h downtime</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <span class="stat-icon purple">{% include "includes/icon.html" with name="mending" %}</span>
+      <div class="stat-info">
+        <div class="stat-label">Open Mending Work</div>
+        <div class="stat-value">{{ mending_stats.open }} <small>jobs</small></div>
+        <div class="stat-meta">{{ mending_stats.pending }} pending · {{ mending_stats.in_progress }} in progress</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2" style="margin-bottom: 18px;">
+    <section class="card chart-card">
+      <div class="chart-head">
+        <div>
+          <h3 class="card-title">Attendance · last 7 days</h3>
+          <p class="card-subtitle">Present, absent and leave records per day</p>
+        </div>
+        <div class="chart-legend">
+          <span class="legend-item"><span class="legend-dot green"></span>Present</span>
+          <span class="legend-item"><span class="legend-dot red"></span>Absent</span>
+          <span class="legend-item"><span class="legend-dot amber"></span>Leave</span>
+        </div>
+      </div>
+      <div class="bar-chart" role="img" aria-label="Attendance for the last seven days">
+        {% for day in attendance_trend %}
+        <div class="bar-col" title="{{ day.day }}: {{ day.present }} present, {{ day.absent }} absent, {{ day.on_leave }} on leave">
+          <span class="bar-value">{{ day.present }}/{{ day.total }}</span>
+          <div class="bar-track">
+            {% if day.total %}
+            <div class="bar-stack" style="height: {{ day.bar_height }}%;">
+              <span class="bar-seg present" style="height: {{ day.present_share }}%;"></span>
+              <span class="bar-seg absent" style="height: {{ day.absent_share }}%;"></span>
+              <span class="bar-seg leave" style="height: {{ day.leave_share }}%;"></span>
+            </div>
+            {% endif %}
+          </div>
+          <span class="bar-label"><strong>{{ day.label }}</strong>{{ day.day }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="card chart-card">
+      <div class="chart-head">
+        <div>
+          <h3 class="card-title">Production output · last 7 days</h3>
+          <p class="card-subtitle">Total recorded output across all machines and units</p>
+        </div>
+        <div class="chart-legend"><span class="legend-item"><span class="legend-dot"></span>Output</span></div>
+      </div>
+      <div class="bar-chart" role="img" aria-label="Production output for the last seven days">
+        {% for day in production_trend %}
+        <div class="bar-col" title="{{ day.day }}: {{ day.output|cell }} output across {{ day.entries }} operation{{ day.entries|pluralize }}">
+          <span class="bar-value">{{ day.output|cell }}</span>
+          <div class="bar-track">
+            {% if day.output %}<div class="bar-single" style="height: {{ day.bar_height }}%;"></div>{% endif %}
+          </div>
+          <span class="bar-label"><strong>{{ day.label }}</strong>{{ day.day }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+
+  <div class="grid-2-1" style="margin-bottom: 18px;">
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Top machines by operating hours</h3>
+          <p class="card-subtitle">{{ month_start|date:"F Y" }} · month to date</p>
+        </div>
+        <a href="{% url 'machines:machine_list' %}" class="btn btn-sm btn-secondary">All machines</a>
+      </div>
+      {% if top_machines %}
+      <div class="hbar-list">
+        {% for machine in top_machines %}
+        <div class="hbar-row">
+          <div class="hbar-top">
+            <span>{{ machine.machine__machine_number }} · {{ machine.machine__name }}</span>
+            <strong>{{ machine.operating|cell }} h</strong>
+          </div>
+          <div class="hbar-track"><div class="hbar-fill" style="width: {{ machine.bar_width }}%;"></div></div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <span class="empty-icon">{% include "includes/icon.html" with name="machines" %}</span>
+        <h3>No machine operations yet</h3>
+        <p>Operations logged this month will appear here.</p>
+        <a href="{% url 'machines:operation_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Log operation</a>
+      </div>
+      {% endif %}
+    </section>
+
+    <div class="stack">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Mending work status</h3>
+            <p class="card-subtitle">All-time distribution of mending jobs</p>
+          </div>
+          <a href="{% url 'mending:mending_list' %}" class="btn btn-sm btn-secondary">View all</a>
+        </div>
+        <div class="donut-list">
+          <div class="donut-row">
+            <span class="donut-label">Pending</span>
+            <div class="hbar-track"><div class="hbar-fill amber" style="width: {% if mending_stats.total %}{% widthratio mending_stats.pending mending_stats.total 100 %}{% else %}0{% endif %}%;"></div></div>
+            <strong>{{ mending_stats.pending }}</strong>
+          </div>
+          <div class="donut-row">
+            <span class="donut-label">In Progress</span>
+            <div class="hbar-track"><div class="hbar-fill blue" style="width: {% if mending_stats.total %}{% widthratio mending_stats.in_progress mending_stats.total 100 %}{% else %}0{% endif %}%;"></div></div>
+            <strong>{{ mending_stats.in_progress }}</strong>
+          </div>
+          <div class="donut-row">
+            <span class="donut-label">Completed</span>
+            <div class="hbar-track"><div class="hbar-fill" style="width: {% if mending_stats.total %}{% widthratio mending_stats.completed mending_stats.total 100 %}{% else %}0{% endif %}%;"></div></div>
+            <strong>{{ mending_stats.completed }}</strong>
+          </div>
+          <div class="donut-row">
+            <span class="donut-label">Cancelled</span>
+            <div class="hbar-track"><div class="hbar-fill slate" style="width: {% if mending_stats.total %}{% widthratio mending_stats.cancelled mending_stats.total 100 %}{% else %}0{% endif %}%;"></div></div>
+            <strong>{{ mending_stats.cancelled }}</strong>
+          </div>
+        </div>
+        <div class="card-footer">{{ mending_stats.completed_this_month }} completed this month · {{ mending_stats.completion_rate|floatformat:1 }}% all-time completion rate</div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div><h3 class="card-title">Quick actions</h3></div>
+        </div>
+        <div class="quick-actions">
+          <a class="quick-action" href="{% url 'employees:employee_create' %}">{% include "includes/icon.html" with name="employees" %} Add employee</a>
+          <a class="quick-action" href="{% url 'machines:operation_create' %}">{% include "includes/icon.html" with name="operations" %} Log operation</a>
+          <a class="quick-action" href="{% url 'bobbins:bobbin_create' %}">{% include "includes/icon.html" with name="bobbins" %} Bobbin movement</a>
+          <a class="quick-action" href="{% url 'mending:mending_create' %}">{% include "includes/icon.html" with name="mending" %} Assign mending</a>
+          <a class="quick-action" href="{% url 'attendance:attendance_create' %}">{% include "includes/icon.html" with name="attendance" %} Record attendance</a>
+          <a class="quick-action" href="{% url 'reports:report_home' %}">{% include "includes/icon.html" with name="reports" %} View reports</a>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="grid-2-1">
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Production &amp; bobbin snapshot</h3>
+          <p class="card-subtitle">{{ month_start|date:"F Y" }} month to date, plus live bobbin balance</p>
+        </div>
+        <a href="{% url 'reports:report_home' %}?report=operations_summary" class="btn btn-sm btn-secondary">Operational summary</a>
+      </div>
+      <div class="meta-grid">
+        <div class="meta-box">
+          <span>Operating hours</span>
+          <strong>{{ ops_month.operating|cell }}</strong>
+          <small>{{ ops_month.entries }} operation{{ ops_month.entries|pluralize }} this month</small>
+        </div>
+        <div class="meta-box">
+          <span>Downtime hours</span>
+          <strong>{{ ops_month.downtime|cell }}</strong>
+          <small>Recorded machine downtime</small>
+        </div>
+        <div class="meta-box">
+          <span>Bobbins issued</span>
+          <strong>{{ bobbin_month.issued|cell }}</strong>
+          <small>Returned/accounted {{ bobbin_month.returned|cell }}</small>
+        </div>
+        <div class="meta-box">
+          <span>Damaged / missing</span>
+          <strong>{{ bobbin_month.damaged|cell }} / {{ bobbin_month.missing|cell }}</strong>
+          <small>Reported on returns this month</small>
+        </div>
+      </div>
+      <div class="card-footer">
+        <strong>Output this month:</strong>
+        {% for o in outputs_month %}
+          <span class="chip"><strong>{{ o.total|cell }}</strong> {{ o.unit }}</span>
+        {% empty %}
+          <span class="text-muted">No production recorded yet this month.</span>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Recent activity</h3>
+          <p class="card-subtitle">Latest changes recorded in the audit trail</p>
+        </div>
+        {% if nav.audit %}<a href="{% url 'audit_log' %}" class="btn btn-sm btn-secondary">Full log</a>{% endif %}
+      </div>
+      <ul class="activity-list">
+        {% for log in recent_activity %}
+        <li class="activity-item">
+          <span class="activity-dot {{ log.action_css }}"></span>
+          <div class="activity-body">
+            <p>{{ log.description|default:log.object_repr }}</p>
+            <small>{{ log.user.display_name|default:"System" }} · {{ log.created_at|date:"d M, H:i" }}</small>
+          </div>
+        </li>
+        {% empty %}
+        <li class="activity-item"><div class="activity-body"><p>No activity recorded yet.</p></div></li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+
+{% elif dashboard_scope == "staff" %}
+  <section class="hero">
+    <div class="hero-copy">
+      <span class="hero-eyebrow">Workforce overview</span>
+      <h2>Welcome back, {{ request.user.first_name|default:request.user.username }}.</h2>
+      <p>Review employee records and today's attendance, and keep the register up to date.</p>
+      <div class="hero-metrics">
+        <div class="hero-metric"><span>Total employees</span><strong>{{ employee_stats.total }}<small>records</small></strong></div>
+        <div class="hero-metric"><span>Active</span><strong>{{ employee_stats.active }}<small>employees</small></strong></div>
+        <div class="hero-metric"><span>Present today</span><strong>{{ attendance_today.present }}<small>of {{ attendance_today.records }}</small></strong></div>
+        <div class="hero-metric"><span>Joined this month</span><strong>{{ employee_stats.new_this_month }}<small>new</small></strong></div>
+      </div>
+    </div>
+    <div class="hero-actions">
+      <a href="{% url 'attendance:attendance_create' %}" class="btn btn-light">{% include "includes/icon.html" with name="attendance" %} Record attendance</a>
+      <a href="{% url 'employees:employee_list' %}" class="btn btn-light">{% include "includes/icon.html" with name="employees" %} View employees</a>
+      <a href="{% url 'reports:report_home' %}" class="btn btn-primary">{% include "includes/icon.html" with name="reports" %} Attendance reports</a>
+    </div>
+  </section>
+
+  <div class="stats-grid">
+    <div class="stat-card">
+      <span class="stat-icon green">{% include "includes/icon.html" with name="employees" %}</span>
+      <div class="stat-info">
+        <div class="stat-label">Active Employees</div>
+        <div class="stat-value">{{ employee_stats.active }} <small>/ {{ employee_stats.total }}</small></div>
+        <div class="stat-meta">{{ employee_stats.on_leave }} on leave · {{ employee_stats.new_this_month }} joined this month</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <span class="stat-icon blue">{% include "includes/icon.html" with name="attendance" %}</span>
+      <div class="stat-info">
+        <div class="stat-label">Present Today</div>
+        <div class="stat-value">{{ attendance_today.present }} <small>/ {{ attendance_today.records }}</small></div>
+        <div class="stat-meta">{{ attendance_rate_today|floatformat:1 }}% attendance · {{ attendance_today.absent }} absent</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <span class="stat-icon amber">{% include "includes/icon.html" with name="clock" %}</span>
+      <div class="stat-info">
+        <div class="stat-label">Worked Hours This Month</div>
+        <div class="stat-value">{{ attendance_month.worked|cell }} <small>h</small></div>
+        <div class="stat-meta">Across {{ attendance_month.records }} attendance record{{ attendance_month.records|pluralize }}</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <span class="stat-icon purple">{% include "includes/icon.html" with name="activity" %}</span>
+      <div class="stat-info">
+        <div class="stat-label">Overtime This Month</div>
+        <div class="stat-value">{{ attendance_month.overtime|cell }} <small>h</small></div>
+        <div class="stat-meta">{{ attendance_month.attendance_rate|floatformat:1 }}% attendance rate month to date</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2" style="margin-bottom: 18px;">
+    <section class="card chart-card">
+      <div class="chart-head">
+        <div>
+          <h3 class="card-title">Attendance · last 7 days</h3>
+          <p class="card-subtitle">Present, absent and leave records per day</p>
+        </div>
+        <div class="chart-legend">
+          <span class="legend-item"><span class="legend-dot green"></span>Present</span>
+          <span class="legend-item"><span class="legend-dot red"></span>Absent</span>
+          <span class="legend-item"><span class="legend-dot amber"></span>Leave</span>
+        </div>
+      </div>
+      <div class="bar-chart" role="img" aria-label="Attendance for the last seven days">
+        {% for day in attendance_trend %}
+        <div class="bar-col" title="{{ day.day }}: {{ day.present }} present, {{ day.absent }} absent, {{ day.on_leave }} on leave">
+          <span class="bar-value">{{ day.present }}/{{ day.total }}</span>
+          <div class="bar-track">
+            {% if day.total %}
+            <div class="bar-stack" style="height: {{ day.bar_height }}%;">
+              <span class="bar-seg present" style="height: {{ day.present_share }}%;"></span>
+              <span class="bar-seg absent" style="height: {{ day.absent_share }}%;"></span>
+              <span class="bar-seg leave" style="height: {{ day.leave_share }}%;"></span>
+            </div>
+            {% endif %}
+          </div>
+          <span class="bar-label"><strong>{{ day.label }}</strong>{{ day.day }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Employee snapshot</h3>
+          <p class="card-subtitle">Workforce status at a glance</p>
+        </div>
+        <a href="{% url 'employees:employee_list' %}" class="btn btn-sm btn-secondary">All employees</a>
+      </div>
+      <div class="meta-grid" style="grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));">
+        <div class="meta-box"><span>Active</span><strong>{{ employee_stats.active }}</strong><small>Currently working</small></div>
+        <div class="meta-box"><span>On leave</span><strong>{{ employee_stats.on_leave }}</strong><small>Employment status</small></div>
+        <div class="meta-box"><span>New this month</span><strong>{{ employee_stats.new_this_month }}</strong><small>Joined since {{ month_start|date:"d M" }}</small></div>
+        <div class="meta-box"><span>Total records</span><strong>{{ employee_stats.total }}</strong><small>All employment statuses</small></div>
+      </div>
+      <div class="card-footer"><a href="{% url 'employees:employee_list' %}?status=ACTIVE">Browse active employees</a> · <a href="{% url 'reports:report_home' %}?report=attendance_monthly">Open monthly attendance summary</a></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-header with-border">
+      <div>
+        <h3 class="card-title">Today's attendance</h3>
+        <p class="card-subtitle">{{ today|date:"l, d F Y" }} · {{ attendance_today.records }} record{{ attendance_today.records|pluralize }}</p>
+      </div>
+      <a href="{% url 'attendance:attendance_list' %}" class="btn btn-sm btn-secondary">Open register</a>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Employee</th><th>Department</th><th>Status</th><th>Check In(s)</th><th>Check Out(s)</th><th class="text-right">Worked Hrs</th></tr></thead>
+        <tbody>
+          {% for record in today_attendance_records %}
+          <tr>
+            <td><span class="cell-main">{{ record.employee.full_name }}</span><span class="cell-sub">{{ record.employee.employee_id }}</span></td>
+            <td>{{ record.employee.department.name }}</td>
+            <td><span class="badge badge-{{ record.status_css }}">{{ record.get_status_display }}</span>{% if record.punch_count > 1 %}<span class="cell-sub">{{ record.punch_count }} intervals</span>{% endif %}</td>
+            <td class="nowrap">{% for punch in record.punches.all %}<span class="time-line">{{ punch.check_in|time:"H:i" }}</span>{% empty %}<span class="text-muted">—</span>{% endfor %}</td>
+            <td class="nowrap">{% for punch in record.punches.all %}<span class="time-line">{% if punch.check_out %}{{ punch.check_out|time:"H:i" }}{% else %}<span class="badge badge-warning">Open</span>{% endif %}</span>{% empty %}<span class="text-muted">—</span>{% endfor %}</td>
+            <td class="text-right">{{ record.worked_hours|cell }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="6"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="attendance" %}</span><h3>No attendance recorded today</h3><p>Start the register by recording the first employee.</p><a href="{% url 'attendance:attendance_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Record attendance</a></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+{% else %}
+  <section class="hero">
+    <div class="hero-copy">
+      <span class="hero-eyebrow">Operator workspace</span>
+      <h2>Hello, {{ request.user.first_name|default:request.user.username }}.</h2>
+      {% if operator_employee %}
+      <p>You are linked to <strong style="color:#fff;">{{ operator_employee.employee_id }} – {{ operator_employee.full_name }}</strong>. Record operations for your assigned machines and keep your production log current.</p>
+      <div class="hero-metrics">
+        <div class="hero-metric"><span>Assigned machines</span><strong>{{ assigned_machine_count }}<small>active</small></strong></div>
+        <div class="hero-metric"><span>Operations today</span><strong>{{ scoped_ops_today.entries }}<small>entries</small></strong></div>
+        <div class="hero-metric"><span>My operating hours this month</span><strong>{{ own_ops_month.operating|cell }}<small>h</small></strong></div>
+        <div class="hero-metric"><span>My attendance this month</span><strong>{{ own_attendance_month.present }}<small>/ {{ own_attendance_month.records }} days</small></strong></div>
+      </div>
+      {% else %}
+      <p>Your operator account is not linked to an employee record yet. Ask an administrator to link your account before recording machine operations.</p>
+      {% endif %}
+    </div>
+    <div class="hero-actions">
+      {% if assigned_machine_count %}
+      <a href="{% url 'machines:operation_create' %}" class="btn btn-light">{% include "includes/icon.html" with name="plus" %} Record operation</a>
+      <a href="{% url 'machines:operation_list' %}" class="btn btn-light">{% include "includes/icon.html" with name="operations" %} My operations</a>
+      {% endif %}
+      <a href="{% url 'attendance:attendance_list' %}" class="btn btn-primary">{% include "includes/icon.html" with name="attendance" %} My attendance</a>
+    </div>
+  </section>
+
+  {% if not operator_employee %}
+  <div class="alert alert-warning">
+    <span class="alert-icon">{% include "includes/icon.html" with name="alert" %}</span>
+    <span class="alert-text">No employee record is linked to your account. An administrator must link your operator account to an employee before machines can be assigned to you.</span>
+  </div>
+  {% endif %}
+
+  <div class="stats-grid">
+    <div class="stat-card">
+      <span class="stat-icon blue">{% include "includes/icon.html" with name="machines" %}</span>
+      <div class="stat-info">
+        <div class="stat-label">My Machines</div>
+        <div class="stat-value">{{ assigned_machine_count }}</div>
+        <div class="stat-meta">Active assignments today</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <span class="stat-icon amber">{% include "includes/icon.html" with name="operations" %}</span>
+      <div class="stat-info">
+        <div class="stat-label">Operations Today</div>
+        <div class="stat-value">{{ scoped_ops_today.entries }}</div>
+        <div class="stat-meta">{{ scoped_ops_today.operating|cell }} h operating · {{ scoped_ops_today.downtime|cell }} h downtime</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <span class="stat-icon green">{% include "includes/icon.html" with name="activity" %}</span>
+      <div class="stat-info">
+        <div class="stat-label">My Output This Month</div>
+        <div class="stat-value">
+          {% for o in own_outputs_month %}{{ o.total|cell }} <small>{{ o.unit }}</small>{% if not forloop.last %}<br>{% endif %}{% empty %}0{% endfor %}
+        </div>
+        <div class="stat-meta">{{ own_ops_month.entries }} operation{{ own_ops_month.entries|pluralize }} · {{ own_ops_month.operating|cell }} h operating</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <span class="stat-icon purple">{% include "includes/icon.html" with name="attendance" %}</span>
+      <div class="stat-info">
+        <div class="stat-label">My Attendance This Month</div>
+        <div class="stat-value">{{ own_attendance_month.present }} <small>/ {{ own_attendance_month.records }} days</small></div>
+        <div class="stat-meta">{{ own_attendance_month.worked|cell }} h worked · {{ own_attendance_month.overtime|cell }} h overtime</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-1-2" style="margin-bottom: 18px;">
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">My assigned machines</h3>
+          <p class="card-subtitle">Current machine and shift assignments</p>
+        </div>
+      </div>
+      {% if active_assignments %}
+      <div class="machine-mini-list">
+        {% for assignment in active_assignments %}
+        <a class="machine-mini" href="{% url 'machines:machine_detail' assignment.machine.pk %}">
+          <span>
+            <strong>{{ assignment.machine.machine_number }} · {{ assignment.machine.name }}</strong>
+            <small>{{ assignment.get_shift_display }} · {{ assignment.machine.location|default:"Location not set" }}</small>
+          </span>
+          <span class="badge badge-{{ assignment.machine.status_css }}">{{ assignment.machine.get_status_display }}</span>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <span class="empty-icon">{% include "includes/icon.html" with name="machines" %}</span>
+        <h3>No active machine assignment</h3>
+        <p>Once a supervisor assigns you to a machine and shift, it will appear here.</p>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="card chart-card">
+      <div class="chart-head">
+        <div>
+          <h3 class="card-title">Production output · last 7 days</h3>
+          <p class="card-subtitle">Output recorded on your assigned machines</p>
+        </div>
+        <div class="chart-legend"><span class="legend-item"><span class="legend-dot"></span>Output</span></div>
+      </div>
+      <div class="bar-chart" role="img" aria-label="Production output for the last seven days">
+        {% for day in production_trend %}
+        <div class="bar-col" title="{{ day.day }}: {{ day.output|cell }} output across {{ day.entries }} operation{{ day.entries|pluralize }}">
+          <span class="bar-value">{{ day.output|cell }}</span>
+          <div class="bar-track">
+            {% if day.output %}<div class="bar-single" style="height: {{ day.bar_height }}%;"></div>{% endif %}
+          </div>
+          <span class="bar-label"><strong>{{ day.label }}</strong>{{ day.day }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-header with-border">
+      <div>
+        <h3 class="card-title">Recent operations on my machines</h3>
+        <p class="card-subtitle">Latest entries across all shifts</p>
+      </div>
+      {% if assigned_machine_count %}<a href="{% url 'machines:operation_list' %}" class="btn btn-sm btn-secondary">View all operations</a>{% endif %}
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Date</th><th>Machine</th><th>Shift</th><th>Operator</th><th class="text-right">Operating Hrs</th><th class="text-right">Downtime Hrs</th><th class="text-right">Output</th></tr></thead>
+        <tbody>
+          {% for op in recent_operations %}
+          <tr>
+            <td class="nowrap">{{ op.date|date:"d M Y" }}</td>
+            <td><span class="cell-main">{{ op.machine.machine_number }}</span><span class="cell-sub">{{ op.machine.name }}</span></td>
+            <td><span class="badge badge-{{ op.shift_css }}">{{ op.get_shift_display }}</span></td>
+            <td>{{ op.operator.full_name }}</td>
+            <td class="text-right">{{ op.operating_hours|cell }}</td>
+            <td class="text-right">{{ op.downtime_hours|cell }}</td>
+            <td class="text-right">{{ op.production_output|cell }} <span class="text-muted small">{{ op.get_output_unit_display }}</span></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="7"><div class="empty-state"><span class="empty-icon">{% include "includes/icon.html" with name="operations" %}</span><h3>No operations to show</h3><p>{% if assigned_machine_count %}Record the first operation for one of your assigned machines.{% else %}Operations will appear here once you are assigned to a machine.{% endif %}</p>{% if assigned_machine_count %}<a href="{% url 'machines:operation_create' %}" class="btn btn-sm btn-primary">{% include "includes/icon.html" with name="plus" %} Record operation</a>{% endif %}</div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endif %}
+{% endblock %}

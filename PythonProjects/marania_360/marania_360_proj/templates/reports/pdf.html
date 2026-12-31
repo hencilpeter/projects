@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ report.title }} · MARANIA 360</title>
+  <style>
+    @page {
+      size: A4 landscape;
+      margin: 13mm 10mm 15mm 10mm;
+      @bottom-left {
+        content: "MARANIA 360 · Workforce, Production & Operations";
+        font-family: "Segoe UI", Arial, sans-serif;
+        font-size: 7.5pt;
+        color: #64748b;
+      }
+      @bottom-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: "Segoe UI", Arial, sans-serif;
+        font-size: 7.5pt;
+        color: #64748b;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", "DejaVu Sans", Arial, sans-serif;
+      color: #1e293b;
+      font-size: 8.5pt;
+      margin: 0;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 2.5pt solid #0f766e;
+      padding-bottom: 6pt;
+      margin-bottom: 9pt;
+    }
+    .brand { font-size: 9pt; font-weight: 700; color: #0f766e; letter-spacing: 0.8pt; }
+    .brand span { color: #0f2a43; }
+    h1 { font-size: 17pt; color: #0f2a43; margin: 3pt 0 2pt 0; line-height: 1.2; }
+    .subtitle { font-size: 8.5pt; color: #475569; }
+    .meta { text-align: right; font-size: 7.5pt; color: #64748b; line-height: 1.5; }
+    .meta strong { color: #0f2a43; display: block; font-size: 8.5pt; }
+    .summary-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5pt;
+      margin: 0 0 10pt 0;
+    }
+    .summary-item {
+      border: 0.6pt solid #d5dee7;
+      background: #f5f8fa;
+      border-radius: 3pt;
+      padding: 4pt 7pt;
+      min-width: 82pt;
+    }
+    .summary-item .label {
+      font-size: 6.8pt;
+      text-transform: uppercase;
+      letter-spacing: 0.35pt;
+      color: #64748b;
+      font-weight: 600;
+    }
+    .summary-item .value {
+      font-size: 10pt;
+      font-weight: 700;
+      color: #0f2a43;
+      margin-top: 1pt;
+      word-break: break-word;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: auto;
+    }
+    thead { display: table-header-group; }
+    th {
+      background: #0f2a43;
+      color: #ffffff;
+      font-size: 7.3pt;
+      font-weight: 600;
+      text-align: left;
+      padding: 4pt 4pt;
+      border: 0.5pt solid #0f2a43;
+      vertical-align: bottom;
+    }
+    th.num { text-align: right; }
+    td {
+      padding: 3.2pt 4pt;
+      border: 0.5pt solid #d5dee7;
+      vertical-align: top;
+      font-size: 7.7pt;
+      line-height: 1.35;
+      word-wrap: break-word;
+    }
+    td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    tbody tr:nth-child(even) td { background: #f7fafc; }
+    tr { page-break-inside: avoid; }
+    .empty { text-align: center; padding: 18pt; color: #64748b; font-style: italic; }
+    .notes {
+      margin-top: 9pt;
+      padding: 6pt 8pt;
+      background: #f5f8fa;
+      border-left: 2.5pt solid #0f766e;
+      font-size: 7.3pt;
+      color: #475569;
+    }
+    .notes strong { color: #0f2a43; display: block; margin-bottom: 2pt; }
+    .notes ul { margin: 0; padding-left: 11pt; }
+    .notes li { margin-bottom: 1.5pt; }
+    .footer-note { margin-top: 6pt; font-size: 7pt; color: #94a3b8; text-align: right; }
+  </style>
+</head>
+<body>
+  {% load report_extras %}
+  <div class="topbar">
+    <div>
+      <div class="brand">MARANIA <span>360</span></div>
+      <h1>{{ report.title }}</h1>
+      <div class="subtitle">{{ report.subtitle }}</div>
+    </div>
+    <div class="meta">
+      <strong>Operations Report</strong>
+      Generated {{ report.generated_at|date:"d M Y, H:i" }}<br>
+      {{ report.row_count }} row{{ report.row_count|pluralize }} · Confidential
+    </div>
+  </div>
+
+  {% if report.summary %}
+  <div class="summary-grid">
+    {% for label, value in report.summary %}
+    <div class="summary-item">
+      <div class="label">{{ label }}</div>
+      <div class="value">{{ value|cell }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <table>
+    <thead>
+      <tr>
+        {% for column in report.columns %}
+        <th class="{% if column.numeric %}num{% endif %}">{{ column.label }}</th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in report.rows %}
+      <tr>
+        {% for value in row %}
+        <td class="{% if value|is_number %}num{% endif %}">{{ value|cell }}</td>
+        {% endfor %}
+      </tr>
+      {% empty %}
+      <tr><td class="empty" colspan="{{ report.columns|length }}">No records match the selected filters.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if report.notes %}
+  <div class="notes">
+    <strong>Notes</strong>
+    <ul>
+      {% for note in report.notes %}<li>{{ note }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  <div class="footer-note">Generated by MARANIA 360 · {{ report.key }}</div>
+</body>
+</html>

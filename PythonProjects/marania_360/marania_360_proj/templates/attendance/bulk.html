@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}Bulk attendance · MARANIA 360{% endblock %}
+{% block page_heading %}Bulk attendance{% endblock %}
+{% block page_subtitle %}Review a month of attendance for one employee, clear records, or upload many days at once{% endblock %}
+
+{% block content %}
+<div class="filter-card">
+  <form method="get" class="filter-form" action="{% url 'attendance:attendance_bulk' %}">
+    <div class="filter-group grow">
+      <label for="bulkEmployee">Employee</label>
+      <select id="bulkEmployee" name="employee" class="form-select" required>
+        <option value="">Select employee…</option>
+        {% for item in employees %}<option value="{{ item.pk }}" {% if employee and employee.pk == item.pk %}selected{% endif %}>{{ item.employee_id }} · {{ item.full_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="filter-group narrow">
+      <label for="bulkMonth">Month</label>
+      <input id="bulkMonth" type="month" name="month" value="{{ month_value }}" class="form-control" required>
+    </div>
+    <div class="filter-group narrow">
+      <label for="bulkRound">Rounding grace (min)</label>
+      <input id="bulkRound" type="number" name="round" min="0" max="120" step="1" value="{{ round_minutes }}" class="form-control" title="Minutes past a full hour that stay in the same hour. 0 rounds any partial hour up.">
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="calendar" %} Show month</button>
+    </div>
+  </form>
+</div>
+
+{% if not employee %}
+<div class="card">
+  <div class="empty-state">
+    <span class="empty-icon">{% include "includes/icon.html" with name="attendance" %}</span>
+    <h3>Choose an employee and month</h3>
+    <p>The month's existing attendance appears here, and you can upload attendance for many dates at once.</p>
+  </div>
+</div>
+{% else %}
+
+<div class="section-head" style="margin-top: 0;">
+  <div>
+    <h2>{{ employee.full_name }} · {{ month_label }}</h2>
+    <p>{{ employee.employee_id }} · {{ employee.designation }}</p>
+  </div>
+  <div class="btn-group">
+    <a class="btn btn-secondary" href="?employee={{ employee.pk }}&month={{ prev_month }}&round={{ round_minutes }}">{% include "includes/icon.html" with name="chevron-left" %} Previous month</a>
+    <a class="btn btn-secondary" href="?employee={{ employee.pk }}&month={{ next_month }}&round={{ round_minutes }}">Next month {% include "includes/icon.html" with name="chevron-right" %}</a>
+  </div>
+</div>
+
+<div class="stats-grid cols-5">
+  <div class="stat-card">
+    <span class="stat-icon green">{% include "includes/icon.html" with name="check-circle" %}</span>
+    <div class="stat-info"><div class="stat-label">Days Recorded</div><div class="stat-value">{{ summary.recorded }}</div><div class="stat-meta">Existing records this month</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon amber">{% include "includes/icon.html" with name="calendar" %}</span>
+    <div class="stat-info"><div class="stat-label">No Record (to date)</div><div class="stat-value">{{ summary.without }}</div><div class="stat-meta">Days with nothing entered</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon blue">{% include "includes/icon.html" with name="clock" %}</span>
+    <div class="stat-info"><div class="stat-label">Worked Hours</div><div class="stat-value">{{ summary.worked|floatformat:2 }} <small>h</small></div><div class="stat-meta">Actual total</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon teal">{% include "includes/icon.html" with name="clock" %}</span>
+    <div class="stat-info"><div class="stat-label">Rounded Hours</div><div class="stat-value">{{ summary.rounded|floatformat:2 }} <small>h</small></div><div class="stat-meta">Grace {{ round_minutes }} min, rounds up to full hour</div></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-icon purple">{% include "includes/icon.html" with name="activity" %}</span>
+    <div class="stat-info"><div class="stat-label">Overtime</div><div class="stat-value">{{ summary.overtime|floatformat:2 }} <small>h</small></div><div class="stat-meta">Above the standard day</div></div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom: 18px;">
+  <div class="card-header with-border">
+    <div>
+      <h3 class="card-title">Existing attendance · {{ month_label }}</h3>
+      {% if can_clear %}
+      <p class="card-subtitle">Clear one record with the bin icon, tick several and use “Clear selected”, or use “Clear all” for the whole month.</p>
+      {% else %}
+      <p class="card-subtitle">Only Supervisors and Administrators can clear attendance. Sign in with one of those accounts to remove records.</p>
+      {% endif %}
+    </div>
+    {% if can_clear %}
+    <div class="btn-group">
+      <button type="submit" form="bulkClearForm" class="btn btn-sm btn-secondary" {% if not records %}disabled{% endif %}>{% include "includes/icon.html" with name="trash" %} Clear selected</button>
+      <button type="submit" form="bulkClearAllForm" class="btn btn-sm btn-danger" {% if not records %}disabled{% endif %}>Clear all in {{ month_label }}</button>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if can_clear %}
+  <form id="bulkClearForm" method="post" action="{% url 'attendance:attendance_bulk_clear' %}" onsubmit="return confirm('Clear the selected attendance records? This cannot be undone.');">
+    {% csrf_token %}
+    <input type="hidden" name="employee" value="{{ employee.pk }}">
+    <input type="hidden" name="month" value="{{ month_value }}">
+    <input type="hidden" name="round" value="{{ round_minutes }}">
+  </form>
+  <form id="bulkClearAllForm" method="post" action="{% url 'attendance:attendance_bulk_clear' %}" onsubmit="return confirm('Clear ALL attendance for {{ employee.full_name|escapejs }} in {{ month_label }}? This cannot be undone.');">
+    {% csrf_token %}
+    <input type="hidden" name="employee" value="{{ employee.pk }}">
+    <input type="hidden" name="month" value="{{ month_value }}">
+    <input type="hidden" name="round" value="{{ round_minutes }}">
+    <input type="hidden" name="scope" value="all">
+  </form>
+  {% endif %}
+
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          {% if can_clear %}<th style="width: 40px;"><input type="checkbox" data-select-all aria-label="Select all records"></th>{% endif %}
+          <th>Date</th><th>Status</th><th>Check-in / Check-out Intervals</th><th class="text-right">Worked Hrs</th><th class="text-right">Rounded Hrs</th><th class="text-right">Overtime</th><th>Remarks</th><th class="text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for record in records %}
+        <tr>
+          {% if can_clear %}<td><input type="checkbox" name="ids" value="{{ record.pk }}" form="bulkClearForm" data-bulk-id aria-label="Select {{ record.date|date:'d M Y' }}"></td>{% endif %}
+          <td class="nowrap"><span class="cell-main">{{ record.date|date:"d M Y" }}</span><span class="cell-sub">{{ record.date|date:"l" }}</span></td>
+          <td><span class="badge badge-{{ record.status_css }}">{{ record.get_status_display }}</span></td>
+          <td>{{ record.interval_summary }}</td>
+          <td class="text-right">{{ record.worked_hours|floatformat:2 }}</td>
+          <td class="text-right fw-600">{{ record.rounded_hours|floatformat:2 }}</td>
+          <td class="text-right">{{ record.overtime_hours|floatformat:2 }}</td>
+          <td>{{ record.remarks|default:"—" }}</td>
+          <td class="text-right nowrap">
+            <a href="{% url 'attendance:attendance_update' record.pk %}" class="btn btn-icon btn-secondary" title="Edit" aria-label="Edit {{ record.date|date:'d M Y' }}">{% include "includes/icon.html" with name="edit" %}</a>
+            {% if can_clear %}
+            <form method="post" action="{% url 'attendance:attendance_bulk_clear' %}" style="display:inline;" onsubmit="return confirm('Clear the attendance for {{ record.date|date:'d M Y' }}? This cannot be undone.');">
+              {% csrf_token %}
+              <input type="hidden" name="employee" value="{{ employee.pk }}">
+              <input type="hidden" name="month" value="{{ month_value }}">
+              <input type="hidden" name="round" value="{{ round_minutes }}">
+              <input type="hidden" name="ids" value="{{ record.pk }}">
+              <button type="submit" class="btn btn-icon btn-danger-ghost" title="Clear this day" aria-label="Clear {{ record.date|date:'d M Y' }}">{% include "includes/icon.html" with name="trash" %}</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="{% if can_clear %}9{% else %}8{% endif %}"><div class="empty-state" style="padding: 28px 12px;"><p style="margin:0;">No attendance recorded for {{ month_label }} yet. Upload it below.</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header with-border">
+    <div>
+      <h3 class="card-title">Upload attendance for {{ month_label }}</h3>
+      <p class="card-subtitle">One line per check-in/check-out. Several lines with the same date become several intervals that day.</p>
+    </div>
+  </div>
+  <div class="card-body">
+    <form method="post" enctype="multipart/form-data" action="{% url 'attendance:attendance_bulk_preview' %}">
+      {% csrf_token %}
+      <input type="hidden" name="employee" value="{{ employee.pk }}">
+      <input type="hidden" name="month" value="{{ month_value }}">
+      <input type="hidden" name="round" value="{{ round_minutes }}">
+      <div class="form-grid">
+        <div class="form-group form-group-full">
+          <label class="form-label" for="bulkText">Paste lines</label>
+          <textarea id="bulkText" name="text" rows="10" class="form-control mono" placeholder="01-12-2026/07:00 AM/06:30 PM&#10;02-12-2026/07:10 AM/06:35 PM&#10;13-12-2026/07:10 AM/06:45 PM&#10;13-12-2026/06:45 PM/09:45 PM"></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="bulkFile">Or upload a .txt or .csv file</label>
+          <input id="bulkFile" type="file" name="file" accept=".txt,.csv,text/plain,text/csv" class="form-control">
+          <div class="form-help">Up to {{ max_upload_kb }} KB. Times may be written as 07:00 AM, 7:00am or 0700.</div>
+        </div>
+        <div class="form-group">
+          <label class="form-check-label">
+            <input type="checkbox" name="replace" value="1" checked class="form-check-input">
+            <span>Replace existing attendance on these dates</span>
+          </label>
+          <div class="form-help">When off, dates that already have attendance are left unchanged.</div>
+        </div>
+      </div>
+      <div class="form-actions" style="margin: 16px -20px -18px; border-radius: 0 0 var(--radius) var(--radius);">
+        <button type="submit" class="btn btn-primary">{% include "includes/icon.html" with name="check" %} Preview upload</button>
+        <span class="text-muted small">Nothing is saved until you confirm the preview.</span>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
